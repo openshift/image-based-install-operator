@@ -13,6 +13,7 @@ import (
 	configv1 "github.com/openshift/api/config/v1"
 	"github.com/openshift/installer/pkg/asset"
 	"github.com/openshift/installer/pkg/asset/installconfig"
+	gcpic "github.com/openshift/installer/pkg/asset/installconfig/gcp"
 	externalinfra "github.com/openshift/installer/pkg/asset/manifests/external"
 	gcpmanifests "github.com/openshift/installer/pkg/asset/manifests/gcp"
 	nutanixinfra "github.com/openshift/installer/pkg/asset/manifests/nutanix"
@@ -25,6 +26,7 @@ import (
 	"github.com/openshift/installer/pkg/types/external"
 	"github.com/openshift/installer/pkg/types/gcp"
 	"github.com/openshift/installer/pkg/types/ibmcloud"
+	"github.com/openshift/installer/pkg/types/network"
 	"github.com/openshift/installer/pkg/types/none"
 	"github.com/openshift/installer/pkg/types/nutanix"
 	"github.com/openshift/installer/pkg/types/openstack"
@@ -139,6 +141,9 @@ func (i *Infrastructure) Generate(ctx context.Context, dependencies asset.Parent
 		if installConfig.Config.AWS.UserProvisionedDNS == dns.UserProvisionedDNSEnabled {
 			config.Status.PlatformStatus.AWS.CloudLoadBalancerConfig.DNSType = configv1.ClusterHostedDNSType
 		}
+
+		// Set IPFamily from install-config to Infrastructure status
+		config.Status.PlatformStatus.AWS.IPFamily = ipFamilyToConfigIPFamily(installConfig.Config.AWS.IPFamily)
 	case azure.Name:
 		config.Spec.PlatformSpec.Type = configv1.AzurePlatformType
 
@@ -170,6 +175,9 @@ func (i *Infrastructure) Generate(ctx context.Context, dependencies asset.Parent
 		if installConfig.Config.Azure.UserProvisionedDNS == dns.UserProvisionedDNSEnabled {
 			config.Status.PlatformStatus.Azure.CloudLoadBalancerConfig.DNSType = configv1.ClusterHostedDNSType
 		}
+
+		// Set IPFamily from install-config to Infrastructure status
+		config.Status.PlatformStatus.Azure.IPFamily = ipFamilyToConfigIPFamily(installConfig.Config.Azure.IPFamily)
 	case baremetal.Name:
 		config.Spec.PlatformSpec.Type = configv1.BareMetalPlatformType
 		config.Spec.PlatformSpec.BareMetal = &configv1.BareMetalPlatformSpec{}
@@ -213,6 +221,18 @@ func (i *Infrastructure) Generate(ctx context.Context, dependencies asset.Parent
 				resourceTags[i] = configv1.GCPResourceTag{ParentID: tag.ParentID, Key: tag.Key, Value: tag.Value}
 			}
 			config.Status.PlatformStatus.GCP.ResourceTags = resourceTags
+		}
+
+		ssn, err := gcpic.GetSession(ctx)
+		if err != nil {
+			return fmt.Errorf("could not get GCP session: %w", err)
+		}
+		ud, err := ssn.Credentials.GetUniverseDomain()
+		if err != nil {
+			return fmt.Errorf("could not get GCP universe domain: %w", err)
+		}
+		if gcp.IsNonDefaultUniverseDomain(ud) {
+			config.Status.PlatformStatus.GCP.UniverseDomain = ud
 		}
 
 		// If the user has requested the use of a DNS provisioned by them, then OpenShift needs to
@@ -399,4 +419,20 @@ func (i *Infrastructure) Files() []*asset.File {
 // Load returns false since this asset is not written to disk by the installer.
 func (i *Infrastructure) Load(f asset.FileFetcher) (bool, error) {
 	return false, nil
+}
+
+// ipFamilyToConfigIPFamily converts the install-config IPFamily type
+// to the Infrastructure configv1.IPFamilyType.
+func ipFamilyToConfigIPFamily(ipFamily network.IPFamily) configv1.IPFamilyType {
+	switch ipFamily {
+	case network.DualStackIPv4Primary:
+		return configv1.DualStackIPv4Primary
+	case network.DualStackIPv6Primary:
+		return configv1.DualStackIPv6Primary
+	case network.IPv4:
+		return configv1.IPv4
+	default:
+		// Default to IPv4 if not specified or invalid
+		return configv1.IPv4
+	}
 }
