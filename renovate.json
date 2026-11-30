@@ -114,11 +114,22 @@
             "enabled": false
         },
         {
+            "description": "Skip Go module updates that need a newer Go than the branch's own go directive",
+            "matchManagers": [
+                "gomod"
+            ],
+            "constraintsFiltering": "strict"
+        },
+        {
+            "description": "Follow hive master on main only; it needs a newer Go and newer dependencies than the release branches have",
             "matchManagers": [
                 "gomod"
             ],
             "matchPackageNames": [
                 "github.com/openshift/hive/apis"
+            ],
+            "matchBaseBranches": [
+                "main"
             ],
             "groupName": "Hive API Synchronization",
             "addLabels": [
