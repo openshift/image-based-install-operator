@@ -18,6 +18,7 @@
     "prHourlyLimit": 0,
     "prConcurrentLimit": 10,
     "vulnerabilityAlerts": {
+        "groupName": "security fixes",
         "prConcurrentLimit": 10
     },
     "enabledManagers": [
