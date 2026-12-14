@@ -15,6 +15,7 @@ linters:
     - gocyclo
     - gosec
     - unconvert
+    - errorlint
   settings:
     govet:
       enable:

@@ -70,7 +70,7 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 
 func (r *ImageClusterInstall) validate() error {
 	if err := isValidSSHPublicKey(r.Spec.SSHKey); err != nil {
-		return fmt.Errorf("invalid ssh key: %v", err)
+		return fmt.Errorf("invalid ssh key: %w", err)
 	}
 	if err := isValidHostname(r.Spec.Hostname); err != nil {
 		return fmt.Errorf("invalid hostname: %w", err)

@@ -223,7 +223,7 @@ func (r *ImageClusterInstallMonitor) spokeClient(ctx context.Context, ici *v1alp
 
 	spokeClient, err := client.New(restConfig, client.Options{Scheme: schemes})
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize spoke client: %s", err)
+		return nil, fmt.Errorf("failed to initialize spoke client: %w", err)
 	}
 
 	return spokeClient, nil
