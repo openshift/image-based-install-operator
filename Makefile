@@ -110,12 +110,11 @@ vet: ## Run go vet against code.
 	go vet ./...
 
 .PHONY: golangci-lint
-golangci-lint: ## Run golangci-lint against code.
-	@echo "Running golangci-lint"
-	hack/golangci-lint.sh
+golangci-lint: golangci-lint-bin ## Run golangci-lint against code.
+	$(GOLANGCI_LINT) run --modules-download-mode=vendor
 
 .PHONY: test
-test: manifests generate fmt vet ## Run tests.
+test: manifests generate fmt vet golangci-lint ## Run tests.
 	go test $(TEST) -coverprofile cover.out
 
 .PHONY: deploy-integration-test
@@ -185,10 +184,12 @@ MOCK_GEN = $(LOCALBIN)/bin/mockgen
 ## Tool Binaries
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
+GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 
 ## Tool Versions
 KUSTOMIZE_VERSION ?= v5.4.3
 CONTROLLER_TOOLS_VERSION ?= v0.17.0
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 KUSTOMIZE_INSTALL_SCRIPT ?= "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh"
 .PHONY: kustomize
@@ -205,6 +206,12 @@ controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessar
 $(CONTROLLER_GEN): $(LOCALBIN)
 	test -s $(LOCALBIN)/controller-gen && $(LOCALBIN)/controller-gen --version | grep -q $(CONTROLLER_TOOLS_VERSION) || \
 	GOBIN=$(LOCALBIN) GOFLAGS="" go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
+
+.PHONY: golangci-lint-bin
+golangci-lint-bin: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary. If wrong version is installed, it will be overwritten.
+$(GOLANGCI_LINT): $(LOCALBIN)
+	test -s $(LOCALBIN)/golangci-lint && $(LOCALBIN)/golangci-lint version | grep -qF $(subst v,,$(GOLANGCI_LINT_VERSION)) || \
+	GOBIN=$(LOCALBIN) GOFLAGS="" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: mock-gen
 mock-gen: ## Download mockgen locally if necessary.
