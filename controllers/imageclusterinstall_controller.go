@@ -28,7 +28,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -179,8 +178,10 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 				v1alpha1.HostConfigurationSucceededReason,
 				"configuration image is attached to the referenced host")
 		}
-		clusterConfigDir := GetClusterConfigDir(filepath.Join(r.Options.DataDir, "namespaces"), ici.Namespace, string(ici.UID))
-		if verifyIsoAndAuthExists(clusterConfigDir) {
+		namespacesDir := filepath.Join(r.Options.DataDir, "namespaces")
+		clusterConfigDir := GetClusterConfigDir(namespacesDir, ici.Namespace, string(ici.UID))
+		// The image is not served without its token file, so go on to write that file if it is missing.
+		if verifyIsoAndAuthExists(clusterConfigDir) && fileExists(ImageTokenPath(namespacesDir, ici.Namespace, string(ici.UID))) {
 			return ctrl.Result{}, nil
 		}
 		log.Info("Running reconcile for ici with bootTime set")
@@ -371,7 +372,7 @@ func (r *ImageClusterInstallReconciler) createImage(
 		return "", res, err
 	}
 
-	imageUrl, err := url.JoinPath(r.BaseURL, "images", req.Namespace, fmt.Sprintf("%s.iso", ici.ObjectMeta.UID))
+	imageUrl, err := r.configImageURL(ctx, ici, bmh)
 	if err != nil {
 		cond.Message = "failed to create image url"
 		log.WithError(err).Error(cond.Message)

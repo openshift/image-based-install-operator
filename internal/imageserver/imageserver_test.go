@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,6 +33,7 @@ var _ = Describe("ServeHttp", func() {
 
 		namespace = "image-based-install-operator"
 		name      = "config"
+		token     = strings.Repeat("0123456789abcdef", 4)
 	)
 
 	BeforeEach(func() {
@@ -58,35 +60,52 @@ var _ = Describe("ServeHttp", func() {
 		Expect(os.MkdirAll(filepath.Join(filesDir, "testDir"), 0700)).To(Succeed())
 
 		Expect(os.WriteFile(filepath.Join(filesDir, controllers.IsoName), []byte("content1"), 0600)).To(Succeed())
+		Expect(os.WriteFile(controllers.ImageTokenPath(configsDir, namespace, name), []byte(token), 0600)).To(Succeed())
 	})
 
 	AfterEach(func() {
 		Expect(os.RemoveAll(tempDir)).To(Succeed())
 	})
 
-	It("fails for non-matching path format", func() {
-		url, err := url.JoinPath(server.URL, "/things/stuff")
+	get := func(path string) int {
+		u, err := url.JoinPath(server.URL, path)
 		Expect(err).NotTo(HaveOccurred())
-		resp, err := client.Get(url)
+		resp, err := client.Get(u)
 		Expect(err).NotTo(HaveOccurred())
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
 
-		Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
+	It("fails for non-matching path format", func() {
+		Expect(get("/things/stuff")).To(Equal(http.StatusNotFound))
 	})
 
 	It("fails for non-existing configs", func() {
-		url, err := url.JoinPath(server.URL, "images/namespace/name.iso")
-		Expect(err).NotTo(HaveOccurred())
-		resp, err := client.Get(url)
-		Expect(err).NotTo(HaveOccurred())
+		Expect(os.MkdirAll(filepath.Join(configsDir, namespace, "missing"), 0700)).To(Succeed())
+		Expect(os.WriteFile(controllers.ImageTokenPath(configsDir, namespace, "missing"), []byte(token), 0600)).To(Succeed())
 
-		Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
+		Expect(get(fmt.Sprintf("images/%s/missing/%s.iso", namespace, token))).To(Equal(http.StatusNotFound))
 	})
 
-	It("found image", func() {
-		url, err := url.JoinPath(server.URL, fmt.Sprintf("images/%s/%s.iso", namespace, name))
-		Expect(err).NotTo(HaveOccurred())
-		resp, err := client.Get(url)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(resp.StatusCode).To(Equal(http.StatusOK))
+	It("serves the image only with the right token", func() {
+		Expect(get(fmt.Sprintf("images/%s/%s/%s.iso", namespace, name, token))).To(Equal(http.StatusOK))
+		Expect(get(fmt.Sprintf("images/%s/%s/%s.iso", namespace, name, strings.Repeat("f", 64)))).To(Equal(http.StatusNotFound))
+	})
+
+	It("refuses the path without a token", func() {
+		Expect(get(fmt.Sprintf("images/%s/%s.iso", namespace, name))).To(Equal(http.StatusNotFound))
+	})
+
+	It("refuses an image that has no token file", func() {
+		Expect(os.Remove(controllers.ImageTokenPath(configsDir, namespace, name))).To(Succeed())
+
+		Expect(get(fmt.Sprintf("images/%s/%s/%s.iso", namespace, name, token))).To(Equal(http.StatusNotFound))
+	})
+
+	It("rejects a parent directory in the path", func() {
+		for _, path := range []string{"/images/../uid/", "/images/ns/../"} {
+			_, _, _, ok := parseImagePath(path + token + ".iso")
+			Expect(ok).To(BeFalse(), path)
+		}
 	})
 })
