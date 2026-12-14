@@ -27,22 +27,12 @@ import (
 	"golang.org/x/crypto/ssh"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
-	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 // log is for logging in this package.
 var icilog = logf.Log.WithName("imageclusterinstall-resource")
-
-func (r *ImageClusterInstall) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).
-		For(r).
-		Complete()
-}
-
-var _ webhook.Validator = &ImageClusterInstall{}
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type
 func (r *ImageClusterInstall) ValidateCreate() (admission.Warnings, error) {
@@ -75,11 +65,6 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 	if installationStarted(oldClusterInstall) {
 		return nil, fmt.Errorf("cannot update ImageClusterInstall when the configImage is ready")
 	}
-	return nil, nil
-}
-
-// ValidateDelete implements webhook.Validator so a webhook will be registered for the type
-func (r *ImageClusterInstall) ValidateDelete() (admission.Warnings, error) {
 	return nil, nil
 }
 

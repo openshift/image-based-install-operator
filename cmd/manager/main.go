@@ -58,6 +58,7 @@ import (
 	"github.com/openshift/image-based-install-operator/internal/installer"
 	"github.com/openshift/image-based-install-operator/internal/monitor"
 	"github.com/openshift/image-based-install-operator/internal/tlsconfig"
+	webhookv1alpha1 "github.com/openshift/image-based-install-operator/internal/webhook/v1alpha1"
 	//+kubebuilder:scaffold:imports
 )
 
@@ -213,7 +214,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = (&v1alpha1.ImageClusterInstall{}).SetupWebhookWithManager(mgr); err != nil {
+	if err = webhookv1alpha1.SetupImageClusterInstallWebhookWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create webhook", "webhook", "ImageClusterInstall")
 		os.Exit(1)
 	}
