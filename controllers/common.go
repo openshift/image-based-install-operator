@@ -19,6 +19,9 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"path"
+	"strings"
 	"time"
 
 	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -42,7 +45,27 @@ func getDataImage(ctx context.Context, c client.Client, namespace, name string) 
 	return dataImage, nil
 }
 
-func deleteDataImage(ctx context.Context, c client.Client, log logrus.FieldLogger, dataImageRef types.NamespacedName) (*bmh_v1alpha1.DataImage, error) {
+// dataImageOwnedBy reports whether ici created the DataImage. DataImages created before the
+// owner annotation existed count as ici's when ici recorded the host as its own or the image
+// URL is ici's.
+func dataImageOwnedBy(dataImage *bmh_v1alpha1.DataImage, ici *v1alpha1.ImageClusterInstall) bool {
+	if owner, ok := dataImage.Annotations[dataImageOwnerAnnotation]; ok {
+		return owner == ici.Namespace+"/"+ici.Name
+	}
+	if ref := ici.Status.BareMetalHostRef; ref != nil && ref.Name == dataImage.Name && ref.Namespace == dataImage.Namespace {
+		return true
+	}
+	u, err := url.Parse(dataImage.Spec.URL)
+	if err != nil || ici.UID == "" {
+		return false
+	}
+	prefix := path.Join("/images", ici.Namespace, string(ici.UID))
+	return strings.HasSuffix(u.Path, prefix+".iso") || strings.Contains(u.Path, prefix+"/")
+}
+
+// deleteDataImage deletes the DataImage if ici created it. It returns nil when there is
+// nothing for ici to delete.
+func deleteDataImage(ctx context.Context, c client.Client, log logrus.FieldLogger, ici *v1alpha1.ImageClusterInstall, dataImageRef types.NamespacedName) (*bmh_v1alpha1.DataImage, error) {
 	dataImage := &bmh_v1alpha1.DataImage{}
 	if err := c.Get(ctx, dataImageRef, dataImage); err != nil {
 		if k8sapierrors.IsNotFound(err) {
@@ -51,16 +74,21 @@ func deleteDataImage(ctx context.Context, c client.Client, log logrus.FieldLogge
 		}
 		return nil, fmt.Errorf("failed to get DataImage %s/%s: %w", dataImageRef.Namespace, dataImageRef.Name, err)
 	}
+	if !dataImageOwnedBy(dataImage, ici) {
+		log.Warnf("DataImage %s/%s was not created by this ImageClusterInstall, leaving it and its host alone", dataImageRef.Namespace, dataImageRef.Name)
+		return nil, nil
+	}
 
 	log.Infof("Deleting DataImage %s/%s, deletion may take some time since a BMH restart is required", dataImageRef.Namespace, dataImageRef.Name)
-	if err := c.Delete(ctx, dataImage); err != nil {
+	// Delete only the DataImage checked above, not one that replaced it since.
+	if err := c.Delete(ctx, dataImage, client.Preconditions{UID: &dataImage.UID}); err != nil {
 		return dataImage, err
 	}
 	return dataImage, nil
 }
 
-func removeBMHDataImage(ctx context.Context, c client.Client, log logrus.FieldLogger, bmhRef types.NamespacedName) (*bmh_v1alpha1.DataImage, error) {
-	dataImage, err := deleteDataImage(ctx, c, log, bmhRef)
+func removeBMHDataImage(ctx context.Context, c client.Client, log logrus.FieldLogger, ici *v1alpha1.ImageClusterInstall, bmhRef types.NamespacedName) (*bmh_v1alpha1.DataImage, error) {
+	dataImage, err := deleteDataImage(ctx, c, log, ici, bmhRef)
 	if err != nil || dataImage == nil {
 		return dataImage, err
 	}
@@ -147,7 +175,7 @@ func handlePostCleanup(ctx context.Context, c client.Client, log logrus.FieldLog
 		Name:      ici.Spec.BareMetalHostRef.Name,
 		Namespace: ici.Spec.BareMetalHostRef.Namespace,
 	}
-	if _, err := removeBMHDataImage(ctx, c, log, bmhRef); err != nil {
+	if _, err := removeBMHDataImage(ctx, c, log, ici, bmhRef); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to delete DataImage %s/%s: %w", bmhRef.Namespace, bmhRef.Name, err)
 	}
 
@@ -157,7 +185,7 @@ func handlePostCleanup(ctx context.Context, c client.Client, log logrus.FieldLog
 	if err != nil && !k8sapierrors.IsNotFound(err) {
 		return ctrl.Result{}, fmt.Errorf("failed to get DataImage %s/%s: %w", bmhRef.Namespace, bmhRef.Name, err)
 	}
-	if dataImage != nil {
+	if dataImage != nil && dataImageOwnedBy(dataImage, ici) {
 		log.Infof("Waiting for DataImage %s/%s to be deleted after install completion", bmhRef.Namespace, bmhRef.Name)
 		return ctrl.Result{RequeueAfter: time.Minute}, nil
 	}
