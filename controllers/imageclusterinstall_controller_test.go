@@ -170,7 +170,7 @@ var _ = Describe("Reconcile", func() {
 
 	BeforeEach(func() {
 		mockCtrl = gomock.NewController(GinkgoT())
-		fc := fakeclient.NewClientBuilder().
+		fc := withHostRefIndexes(fakeclient.NewClientBuilder()).
 			WithScheme(scheme.Scheme).
 			WithStatusSubresource(&v1alpha1.ImageClusterInstall{}).
 			Build()
@@ -2572,7 +2572,7 @@ var _ = Describe("Reconcile with DataImageCoolDownPeriod set to 1 second", func(
 	BeforeEach(func() {
 		mockCtrl = gomock.NewController(GinkgoT())
 		installerMock = installer.NewMockInstaller(mockCtrl)
-		fc := fakeclient.NewClientBuilder().
+		fc := withHostRefIndexes(fakeclient.NewClientBuilder()).
 			WithScheme(scheme.Scheme).
 			WithStatusSubresource(&v1alpha1.ImageClusterInstall{}).
 			Build()
@@ -2901,7 +2901,7 @@ var _ = Describe("mapCDToICI", func() {
 	)
 
 	BeforeEach(func() {
-		fc := fakeclient.NewClientBuilder().
+		fc := withHostRefIndexes(fakeclient.NewClientBuilder()).
 			WithScheme(scheme.Scheme).
 			WithStatusSubresource(&v1alpha1.ImageClusterInstall{}).
 			Build()
@@ -2985,7 +2985,7 @@ var _ = Describe("handleFinalizer", func() {
 	)
 
 	BeforeEach(func() {
-		fc := fakeclient.NewClientBuilder().
+		fc := withHostRefIndexes(fakeclient.NewClientBuilder()).
 			WithScheme(scheme.Scheme).
 			WithStatusSubresource(&v1alpha1.ImageClusterInstall{}).
 			Build()
@@ -3086,6 +3086,7 @@ var _ = Describe("handleFinalizer", func() {
 				Name:       clusterInstallName,
 				Namespace:  clusterInstallNamespace,
 				Finalizers: []string{clusterInstallFinalizerName},
+				UID:        types.UID(uuid.New().String()),
 			},
 			Spec: v1alpha1.ImageClusterInstallSpec{
 				BareMetalHostRef: &v1alpha1.BareMetalHostReference{
@@ -3140,6 +3141,7 @@ var _ = Describe("handleFinalizer", func() {
 				Name:       clusterInstallName,
 				Namespace:  clusterInstallNamespace,
 				Finalizers: []string{clusterInstallFinalizerName},
+				UID:        types.UID(uuid.New().String()),
 			},
 			Spec: v1alpha1.ImageClusterInstallSpec{
 				BareMetalHostRef: &v1alpha1.BareMetalHostReference{

@@ -90,10 +90,12 @@ type imagePullSecret struct {
 }
 
 const (
-	detachedAnnotation           = "baremetalhost.metal3.io/detached"
-	detachedAnnotationValue      = "imageclusterinstall-controller"
-	inspectAnnotation            = "inspect.metal3.io"
-	rebootAnnotation             = "reboot.metal3.io"
+	detachedAnnotation      = "baremetalhost.metal3.io/detached"
+	detachedAnnotationValue = "imageclusterinstall-controller"
+	inspectAnnotation       = "inspect.metal3.io"
+	rebootAnnotation        = "reboot.metal3.io"
+	// dataImageOwnerAnnotation records the ImageClusterInstall (namespace/name) that created a DataImage.
+	dataImageOwnerAnnotation     = "imageclusterinstall." + v1alpha1.Group + "/owner"
 	rebootAnnotationValue        = ""
 	ibioManagedBMH               = "image-based-install-managed"
 	ClusterConfigDir             = "cluster-configuration"
@@ -216,9 +218,14 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 	// - ConfigurationPending (default): it's either the user needs to complete the ImageClusterInstall definition, or some of
 	//   referenced resources (CD or BMH) are not available yet. In both cases the reconcile ends, and will be triggered again
 	//   when the problem is resolved.
-	// - ConfigurationFailed: sets this reason when AutomatedCleaningMode cannot be modified in BMH.
+	// - ConfigurationFailed: sets this reason when AutomatedCleaningMode cannot be modified in BMH, or when another
+	//   ImageClusterInstall uses the BMH (requeue after 1m).
 	cond.Reason = v1alpha1.ConfigurationPendingReason
 	bmh, err := r.validateConfiguration(ctx, ici, cd, &cond, log)
+	if err == nil && cond.Reason == v1alpha1.ConfigurationFailedReason {
+		// Another ImageClusterInstall uses the host. Releasing it may not change the host, so check again later.
+		return ctrl.Result{RequeueAfter: time.Minute}, nil
+	}
 	if cd == nil || bmh == nil || err != nil {
 		return ctrl.Result{}, err
 	}
@@ -307,6 +314,18 @@ func (r *ImageClusterInstallReconciler) validateConfiguration(
 		return nil, nil
 	}
 
+	// Leave the host alone if another ImageClusterInstall uses it.
+	otherUser, err := r.otherHostUser(ctx, ici)
+	if err != nil {
+		return nil, err
+	}
+	if otherUser != "" {
+		cond.Reason = v1alpha1.ConfigurationFailedReason
+		cond.Message = fmt.Sprintf("BareMetalHost %s/%s is already used by %s", bmh.Namespace, bmh.Name, otherUser)
+		log.Error(cond.Message)
+		return nil, nil
+	}
+
 	// AutomatedCleaningMode is set at the beginning of this flow because we don't want ironic to format the disk
 	if bmh.Spec.AutomatedCleaningMode != bmh_v1alpha1.CleaningModeDisabled {
 		patch := client.MergeFrom(bmh.DeepCopy())
@@ -392,7 +411,7 @@ func (r *ImageClusterInstallReconciler) configureHost(
 
 	continueReconcile := false
 
-	dataImage, res, err := r.ensureBMHDataImage(ctx, log, bmh, imageUrl)
+	dataImage, res, err := r.ensureBMHDataImage(ctx, log, ici, bmh, imageUrl)
 	if !res.IsZero() {
 		cond.Reason = v1alpha1.HostConfigurationPendingReason
 		cond.Message = "previous DataImage is being deleted"
@@ -751,6 +770,7 @@ func (r *ImageClusterInstallReconciler) updateBMHProvisioningState(ctx context.C
 func (r *ImageClusterInstallReconciler) ensureBMHDataImage(
 	ctx context.Context,
 	log logrus.FieldLogger,
+	ici *v1alpha1.ImageClusterInstall,
 	bmh *bmh_v1alpha1.BareMetalHost,
 	url string) (*bmh_v1alpha1.DataImage, ctrl.Result, error) {
 	dataImage, err := getDataImage(ctx, r.Client, bmh.Namespace, bmh.Name)
@@ -758,6 +778,9 @@ func (r *ImageClusterInstallReconciler) ensureBMHDataImage(
 		if !dataImage.ObjectMeta.DeletionTimestamp.IsZero() {
 			log.Errorf("dataImage %s/%s already exists but is being deleted, probably leftover from previous installation", bmh.Namespace, bmh.Name)
 			return dataImage, ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		}
+		if !dataImageOwnedBy(dataImage, ici) {
+			return nil, ctrl.Result{}, fmt.Errorf("dataImage %s/%s belongs to another ImageClusterInstall", bmh.Namespace, bmh.Name)
 		}
 		return dataImage, ctrl.Result{}, nil
 	}
@@ -769,8 +792,9 @@ func (r *ImageClusterInstallReconciler) ensureBMHDataImage(
 	// Name and namespace must match the ones in BMH
 	dataImage = &bmh_v1alpha1.DataImage{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      bmh.Name,
-			Namespace: bmh.Namespace,
+			Name:        bmh.Name,
+			Namespace:   bmh.Namespace,
+			Annotations: map[string]string{dataImageOwnerAnnotation: ici.Namespace + "/" + ici.Name},
 		},
 		Spec: bmh_v1alpha1.DataImageSpec{
 			URL: url,
@@ -869,6 +893,49 @@ func (r *ImageClusterInstallReconciler) labelDataImageForBackup(ctx context.Cont
 	return nil
 }
 
+// otherHostUser returns which other ImageClusterInstall uses the referenced host, or "" if none
+// does. That is the one that created the host's DataImage or, when there is no DataImage (it is
+// removed by post-cleanup), the one that recorded the host in its status.
+func (r *ImageClusterInstallReconciler) otherHostUser(ctx context.Context, ici *v1alpha1.ImageClusterInstall) (string, error) {
+	ref := ici.Spec.BareMetalHostRef
+	if ref == nil || ref.Name == "" {
+		return "", nil
+	}
+	dataImage, err := getDataImage(ctx, r.Client, ref.Namespace, ref.Name)
+	if err != nil && !k8sapierrors.IsNotFound(err) {
+		return "", err
+	}
+	if err == nil && dataImage.DeletionTimestamp.IsZero() {
+		if dataImageOwnedBy(dataImage, ici) {
+			return "", nil
+		}
+		if owner := dataImage.Annotations[dataImageOwnerAnnotation]; owner != "" {
+			return "ImageClusterInstall " + owner, nil
+		}
+		return "another ImageClusterInstall", nil
+	}
+
+	if ici.Status.BareMetalHostRef != nil && *ici.Status.BareMetalHostRef == *ref {
+		return "", nil
+	}
+	icis := &v1alpha1.ImageClusterInstallList{}
+	if err := r.List(ctx, icis, client.MatchingFields{
+		".spec.bareMetalHostRef.name":      ref.Name,
+		".spec.bareMetalHostRef.namespace": ref.Namespace,
+	}); err != nil {
+		return "", fmt.Errorf("failed to list ImageClusterInstalls using BareMetalHost %s/%s: %w", ref.Namespace, ref.Name, err)
+	}
+	for _, other := range icis.Items {
+		if (other.Namespace == ici.Namespace && other.Name == ici.Name) || !other.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if other.Status.BareMetalHostRef != nil && *other.Status.BareMetalHostRef == *ref {
+			return "ImageClusterInstall " + other.Namespace + "/" + other.Name, nil
+		}
+	}
+	return "", nil
+}
+
 func (r *ImageClusterInstallReconciler) labelReferencedObjectsForBackup(ctx context.Context, log logrus.FieldLogger, ici *v1alpha1.ImageClusterInstall, cd *hivev1.ClusterDeployment) {
 	if ici.Spec.CABundleRef != nil {
 		caBundleKey := types.NamespacedName{Name: ici.Spec.CABundleRef.Name, Namespace: ici.Namespace}
@@ -898,7 +965,10 @@ func (r *ImageClusterInstallReconciler) labelReferencedObjectsForBackup(ctx cont
 		}
 	}
 
-	if ici.Spec.BareMetalHostRef != nil {
+	// Don't label a host, or its DataImage, that another ImageClusterInstall uses.
+	if otherUser, err := r.otherHostUser(ctx, ici); err != nil {
+		log.WithError(err).Error("failed to check whether the referenced host is used by another ImageClusterInstall")
+	} else if ici.Spec.BareMetalHostRef != nil && otherUser == "" {
 		if err := r.labelBMHForBackup(ctx, ici.Spec.BareMetalHostRef); err != nil {
 			log.WithError(err).Errorf("failed to label BMH %s/%s for backup", ici.Spec.BareMetalHostRef.Namespace, ici.Spec.BareMetalHostRef.Name)
 		}
@@ -1347,7 +1417,7 @@ func (r *ImageClusterInstallReconciler) handleFinalizer(ctx context.Context, log
 			Namespace: ici.Spec.BareMetalHostRef.Namespace,
 		}
 
-		dataImage, err := removeBMHDataImage(ctx, r.Client, log, key)
+		dataImage, err := removeBMHDataImage(ctx, r.Client, log, ici, key)
 		if err != nil {
 			return ctrl.Result{}, true, fmt.Errorf("failed to delete DataImage %s/%s: %w", key.Namespace, key.Name, err)
 		}
