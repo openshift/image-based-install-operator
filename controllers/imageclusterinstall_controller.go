@@ -1322,7 +1322,7 @@ func (r *ImageClusterInstallReconciler) getValidPullSecret(ctx context.Context, 
 	key := types.NamespacedName{Name: psRef.Name, Namespace: namespace}
 	s := &corev1.Secret{}
 	if err := r.NoncachedClient.Get(ctx, key, s); err != nil {
-		return "", fmt.Errorf("failed to find secret %s: %v", key.Name, err)
+		return "", fmt.Errorf("failed to find secret %s: %w", key.Name, err)
 	}
 	psData, ok := s.Data[corev1.DockerConfigJsonKey]
 	if !ok {
