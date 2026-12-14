@@ -19,6 +19,7 @@ package controllers
 import (
 	"bytes"
 	"context"
+
 	// These are required for image parsing to work correctly with digest-based pull specs
 	// See: https://github.com/opencontainers/go-digest/blob/v1.0.0/README.md#usage
 	_ "crypto/sha256"
@@ -956,7 +957,7 @@ func (r *ImageClusterInstallReconciler) writeInputData(
 		log.Info("writing input data for image cluster install")
 
 		os.RemoveAll(isoWorkDir)
-		if err := os.MkdirAll(isoWorkDir, 0700); err != nil {
+		if err = os.MkdirAll(isoWorkDir, 0700); err != nil {
 			return err
 		}
 
@@ -970,7 +971,7 @@ func (r *ImageClusterInstallReconciler) writeInputData(
 			return fmt.Errorf("failed to get ca bundle: %w", err)
 		}
 
-		if err := r.generateExtraManifests(isoWorkDir, ici, ctx); err != nil {
+		if err = r.generateExtraManifests(isoWorkDir, ici, ctx); err != nil {
 			return fmt.Errorf("failed to generate extra manifests: %w", err)
 		}
 
