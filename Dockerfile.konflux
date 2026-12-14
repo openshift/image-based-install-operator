@@ -25,7 +25,7 @@ ENV SUMMARY="The image-based-install-operator orchestrates image-based cluster i
 ARG version=5.0
 
 LABEL name="multicluster-engine/image-based-install-rhel9" \
-      cpe="cpe:/a:redhat:multicluster_engine:5.0::el9" \
+      cpe="cpe:/a:redhat:multicluster_engine:5.1::el9" \
       summary="${SUMMARY}" \
       description="${DESCRIPTION}" \
       com.redhat.component="image-based-install-operator" \
