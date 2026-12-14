@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/go-openapi/swag"
 	apicfgv1 "github.com/openshift/api/config/v1"
 	aiv1beta1 "github.com/openshift/assisted-service/api/v1beta1"
 	hivev1 "github.com/openshift/hive/apis/hive/v1"
@@ -21,6 +20,7 @@ import (
 	"github.com/openshift/installer/pkg/types/none"
 	"github.com/sirupsen/logrus"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/openshift/image-based-install-operator/api/v1alpha1"
 	"github.com/openshift/image-based-install-operator/internal/credentials"
@@ -91,11 +91,11 @@ func WriteInstallConfig(
 		Networking: &installertypes.Networking{NetworkType: "OVNKubernetes"},
 		SSHKey:     ici.Spec.SSHKey,
 		ControlPlane: &installertypes.MachinePool{
-			Replicas: swag.Int64(1),
+			Replicas: ptr.To[int64](1),
 			Name:     "master",
 		},
 		Compute: []installertypes.MachinePool{{
-			Replicas: swag.Int64(0),
+			Replicas: ptr.To[int64](0),
 			Name:     "worker",
 		}},
 		PullSecret: psData,

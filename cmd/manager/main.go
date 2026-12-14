@@ -195,7 +195,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&crtls.SecurityProfileWatcher{
+	if err = (&crtls.SecurityProfileWatcher{
 		Client:                    mgr.GetClient(),
 		InitialTLSAdherencePolicy: tlsResult.TLSAdherencePolicy,
 		InitialTLSProfileSpec:     tlsResult.TLSProfileSpec,
