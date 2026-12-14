@@ -83,6 +83,12 @@ spec:
           - update
           - watch
         - apiGroups:
+          - authorization.k8s.io
+          resources:
+          - subjectaccessreviews
+          verbs:
+          - create
+        - apiGroups:
           - config.openshift.io
           resources:
           - apiservers
