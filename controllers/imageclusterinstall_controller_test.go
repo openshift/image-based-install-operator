@@ -152,6 +152,20 @@ func (c FakeClientWithTimestamp) Create(ctx context.Context, obj client.Object, 
 	return c.Client.Create(ctx, obj, opts...)
 }
 
+// failFirstDataImagePatch is a client whose first patch of a DataImage fails.
+type failFirstDataImagePatch struct {
+	client.Client
+	failed bool
+}
+
+func (f *failFirstDataImagePatch) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if _, ok := obj.(*bmh_v1alpha1.DataImage); ok && !f.failed {
+		f.failed = true
+		return fmt.Errorf("the object has been modified")
+	}
+	return f.Client.Patch(ctx, obj, patch, opts...)
+}
+
 var _ = Describe("Reconcile", func() {
 	var (
 		c                       client.Client
@@ -279,7 +293,13 @@ var _ = Describe("Reconcile", func() {
 	})
 
 	imageURL := func() string {
-		return fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s.iso", clusterInstallNamespace, clusterInstall.ObjectMeta.UID)
+		tokenPath := ImageTokenPath(filepath.Join(dataDir, "namespaces"), clusterInstallNamespace, string(clusterInstall.ObjectMeta.UID))
+		// A DataImage created before the first reconcile carries this token, and the controller keeps it.
+		token := []byte("00000000000000000000000000000000000000000000000000000000000000ab")
+		if content, err := os.ReadFile(tokenPath); err == nil {
+			token = content
+		}
+		return fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s/%s.iso", clusterInstallNamespace, clusterInstall.ObjectMeta.UID, token)
 	}
 
 	outputFilePath := func(elem ...string) string {
@@ -422,6 +442,69 @@ var _ = Describe("Reconcile", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(res).To(Equal(ctrl.Result{}))
 	})
+	It("writes a missing image token again after bootTime is set", func() {
+		clusterInstall.Spec.MachineNetwork = "192.0.2.0/24"
+		clusterInstall.Spec.Hostname = "thing"
+		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
+		clusterDeployment.Spec.ClusterName = "thingcluster"
+		clusterDeployment.Spec.BaseDomain = "example.com"
+		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
+
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: clusterInstallNamespace, Name: clusterInstallName}}
+		installerSuccess()
+		_, err := r.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c.Get(ctx, req.NamespacedName, clusterInstall)).To(Succeed())
+		Expect(clusterInstall.Status.BootTime.IsZero()).To(BeFalse())
+
+		tokenPath := ImageTokenPath(filepath.Join(dataDir, "namespaces"), clusterInstallNamespace, string(clusterInstall.UID))
+		token, err := os.ReadFile(tokenPath)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.Remove(tokenPath)).To(Succeed())
+
+		_, err = r.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		again, err := os.ReadFile(tokenPath)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(again).To(Equal(token), "the DataImage URL still has the first token")
+	})
+	It("gives an installation started before image tokens existed a URL that is served", func() {
+		clusterInstall.Spec.MachineNetwork = "192.0.2.0/24"
+		clusterInstall.Spec.Hostname = "thing"
+		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
+		clusterDeployment.Spec.ClusterName = "thingcluster"
+		clusterDeployment.Spec.BaseDomain = "example.com"
+		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
+
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: clusterInstallNamespace, Name: clusterInstallName}}
+		installerSuccess()
+		_, err := r.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c.Get(ctx, req.NamespacedName, clusterInstall)).To(Succeed())
+		Expect(clusterInstall.Status.BootTime.IsZero()).To(BeFalse())
+
+		// What the upgrade leaves: a DataImage with the old URL and an empty data directory.
+		hostKey := types.NamespacedName{Namespace: clusterInstall.Spec.BareMetalHostRef.Namespace, Name: clusterInstall.Spec.BareMetalHostRef.Name}
+		dataImage := &bmh_v1alpha1.DataImage{}
+		Expect(c.Get(ctx, hostKey, dataImage)).To(Succeed())
+		dataImage.Spec.URL = fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s.iso", clusterInstallNamespace, clusterInstall.UID)
+		Expect(c.Update(ctx, dataImage)).To(Succeed())
+		Expect(os.RemoveAll(filepath.Join(dataDir, "namespaces"))).To(Succeed())
+
+		// The first update fails, for example because the baremetal-operator changed the DataImage.
+		r.Client = &failFirstDataImagePatch{Client: c}
+		installerMock.EXPECT().WriteReinstallData(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
+		installerSuccess()
+		_, err = r.Reconcile(ctx, req)
+		Expect(err).To(MatchError(ContainSubstring("the object has been modified")))
+		_, err = r.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c.Get(ctx, hostKey, dataImage)).To(Succeed())
+		tokenPath := ImageTokenPath(filepath.Join(dataDir, "namespaces"), clusterInstallNamespace, string(clusterInstall.UID))
+		Expect(tokenPath).To(BeAnExistingFile())
+		Expect(dataImage.Spec.URL).To(Equal(imageURL()))
+	})
+
 	It("exit early in case installation is complete", func() {
 		clusterInstall.Spec.MachineNetwork = "192.0.2.0/24"
 		clusterInstall.Spec.Hostname = "thing"
@@ -2679,7 +2762,13 @@ var _ = Describe("Reconcile with DataImageCoolDownPeriod set to 1 second", func(
 	})
 
 	imageURL := func() string {
-		return fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s.iso", clusterInstallNamespace, clusterInstall.ObjectMeta.UID)
+		tokenPath := ImageTokenPath(filepath.Join(dataDir, "namespaces"), clusterInstallNamespace, string(clusterInstall.ObjectMeta.UID))
+		// A DataImage created before the first reconcile carries this token, and the controller keeps it.
+		token := []byte("00000000000000000000000000000000000000000000000000000000000000ab")
+		if content, err := os.ReadFile(tokenPath); err == nil {
+			token = content
+		}
+		return fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s/%s.iso", clusterInstallNamespace, clusterInstall.ObjectMeta.UID, token)
 	}
 
 	It("configures a referenced BMH", func() {
@@ -2751,7 +2840,7 @@ var _ = Describe("Reconcile with DataImageCoolDownPeriod set to 1 second", func(
 				Namespace: "test-bmh-namespace",
 			},
 			Spec: bmh_v1alpha1.DataImageSpec{
-				URL: fmt.Sprintf("https://images-namespace.cluster.example.com/images/%s/%s.iso", clusterInstallNamespace, clusterInstall.ObjectMeta.UID),
+				URL: imageURL(),
 			},
 		}
 		Expect(c.Create(ctx, &dataImage)).To(Succeed())
