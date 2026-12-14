@@ -510,7 +510,7 @@ var _ = Describe("Reconcile", func() {
 		clusterInstall.Spec.Hostname = "thing"
 		clusterInstall.Spec.SSHKey = "my ssh key"
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
-		r.initializeConditions(ctx, clusterInstall)
+		Expect(r.initializeConditions(ctx, clusterInstall)).To(Succeed())
 		cond := findCondition(clusterInstall.Status.Conditions, hivev1.ClusterInstallCompleted)
 		cond.Status = corev1.ConditionTrue
 		setClusterInstallCondition(&clusterInstall.Status.Conditions, *cond)
