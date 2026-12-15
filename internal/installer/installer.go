@@ -3,6 +3,7 @@ package installer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -51,11 +52,11 @@ func (i *installer) CreateInstallationIso(ctx context.Context, log logrus.FieldL
 	return fetcher.FetchAndPersist(ctx, assets)
 }
 
-func WriteImageBaseConfig(ctx context.Context,
+func WriteImageBaseConfig(_ context.Context,
 	ici *v1alpha1.ImageClusterInstall,
 	releaseRegistry, nmstateConfig, file string) error {
 	if ici.Spec.ClusterMetadata == nil || ici.Spec.ClusterMetadata.ClusterID == "" || ici.Spec.ClusterMetadata.InfraID == "" {
-		return fmt.Errorf("clusterID and infraID are missing from cluster metadata")
+		return errors.New("clusterID and infraID are missing from cluster metadata")
 	}
 
 	config := &imagebased.Config{
@@ -120,7 +121,7 @@ func WriteInstallConfig(
 	}
 
 	if ici.Spec.ImageDigestSources != nil {
-		installConfig.ImageDigestSources = ConvertIDMToIDS(ici.Spec.ImageDigestSources)
+		installConfig.ImageDigestSources = ConvertIDMToIDs(ici.Spec.ImageDigestSources)
 	}
 
 	data, err := json.Marshal(installConfig)
@@ -166,7 +167,7 @@ func proxy(iciProxy *v1alpha1.Proxy) *installertypes.Proxy {
 	}
 }
 
-func ConvertIDMToIDS(imageDigestMirrors []apicfgv1.ImageDigestMirrors) []installertypes.ImageDigestSource {
+func ConvertIDMToIDs(imageDigestMirrors []apicfgv1.ImageDigestMirrors) []installertypes.ImageDigestSource {
 	imageDigestSources := make([]installertypes.ImageDigestSource, len(imageDigestMirrors))
 	for i, idm := range imageDigestMirrors {
 		imageDigestSources[i] = installertypes.ImageDigestSource{

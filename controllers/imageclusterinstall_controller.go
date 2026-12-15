@@ -86,7 +86,7 @@ type ImageClusterInstallReconciler struct {
 }
 
 type imagePullSecret struct {
-	Auths map[string]map[string]interface{} `json:"auths"`
+	Auths map[string]map[string]any `json:"auths"`
 }
 
 const (
@@ -737,7 +737,7 @@ func (r *ImageClusterInstallReconciler) updateBMHProvisioningState(ctx context.C
 	}
 	if dataImage.Status.AttachedImage.URL == "" && !setAnnotationIfNotExists(&bmh.ObjectMeta, rebootAnnotation, rebootAnnotationValue) {
 		// Reboot host so we will reboot into disk
-		//Note that if the node was powered off the annotation will be removed upon boot (it will not reboot twice).
+		// Note that if the node was powered off the annotation will be removed upon boot (it will not reboot twice).
 		log.Infof("Adding reboot annotations to BareMetalHost (%s/%s)", bmh.Namespace, bmh.Name)
 	}
 	setAnnotationIfNotExists(&bmh.ObjectMeta, ibioManagedBMH, "")
@@ -971,7 +971,7 @@ func (r *ImageClusterInstallReconciler) writeInputData(
 			return fmt.Errorf("failed to get ca bundle: %w", err)
 		}
 
-		if err = r.generateExtraManifests(isoWorkDir, ici, ctx); err != nil {
+		if err = r.generateExtraManifests(ctx, isoWorkDir, ici); err != nil {
 			return fmt.Errorf("failed to generate extra manifests: %w", err)
 		}
 
@@ -1028,9 +1028,9 @@ func (r *ImageClusterInstallReconciler) writeInputData(
 }
 
 func (r *ImageClusterInstallReconciler) generateExtraManifests(
+	ctx context.Context,
 	clusterConfigPath string,
-	ici *v1alpha1.ImageClusterInstall,
-	ctx context.Context) error {
+	ici *v1alpha1.ImageClusterInstall) error {
 
 	extraManifestsPath := filepath.Join(clusterConfigPath, extraManifestsDir)
 	if err := os.MkdirAll(extraManifestsPath, 0700); err != nil {
@@ -1053,7 +1053,7 @@ func (r *ImageClusterInstallReconciler) generateExtraManifests(
 			}
 
 			for name, content := range cm.Data {
-				var y interface{}
+				var y any
 				if err := yaml.Unmarshal([]byte(content), &y); err != nil {
 					return fmt.Errorf("failed to validate manifest file %s: %w", name, err)
 				}
@@ -1188,23 +1188,25 @@ func (r *ImageClusterInstallReconciler) setClusterInstallMetadata(
 	}
 
 	var clusterID string
-	if ici.Spec.ClusterMetadata != nil && ici.Spec.ClusterMetadata.ClusterID != "" {
+	switch {
+	case ici.Spec.ClusterMetadata != nil && ici.Spec.ClusterMetadata.ClusterID != "":
 		clusterID = ici.Spec.ClusterMetadata.ClusterID
-	} else if secretClusterID != "" {
+	case secretClusterID != "":
 		clusterID = secretClusterID
 		log.Infof("using cluster ID (%s) from seed reconfiguration secret", clusterID)
-	} else {
+	default:
 		clusterID = uuid.New().String()
 		log.Infof("created new cluster ID %s", clusterID)
 	}
 
 	var infraID string
-	if ici.Spec.ClusterMetadata != nil && ici.Spec.ClusterMetadata.InfraID != "" {
+	switch {
+	case ici.Spec.ClusterMetadata != nil && ici.Spec.ClusterMetadata.InfraID != "":
 		infraID = ici.Spec.ClusterMetadata.InfraID
-	} else if secretInfraID != "" {
+	case secretInfraID != "":
 		infraID = secretInfraID
 		log.Infof("using infra ID (%s) from seed reconfiguration secret", infraID)
-	} else {
+	default:
 		infraID = generateInfraID(cd.Spec.ClusterName)
 		log.Infof("created new infra ID %s", infraID)
 	}
@@ -1248,7 +1250,7 @@ func generateInfraID(base string) string {
 // getValidPullSecret validates the pull secret reference and format, return the pull secret data
 func (r *ImageClusterInstallReconciler) getValidPullSecret(ctx context.Context, psRef *corev1.LocalObjectReference, namespace string) (string, error) {
 	if psRef == nil || psRef.Name == "" || namespace == "" {
-		return "", fmt.Errorf("missing reference to pull secret")
+		return "", errors.New("missing reference to pull secret")
 	}
 	key := types.NamespacedName{Name: psRef.Name, Namespace: namespace}
 	s := &corev1.Secret{}
@@ -1277,7 +1279,7 @@ func (r *ImageClusterInstallReconciler) validatePullSecret(pullSecret string) er
 	}
 
 	if len(s.Auths) == 0 {
-		return fmt.Errorf("pull secret must contain 'auths' JSON-object field")
+		return errors.New("pull secret must contain 'auths' JSON-object field")
 	}
 	errs := []error{}
 
@@ -1419,7 +1421,7 @@ func ipInCidr(ipAddr, cidr string) (bool, error) {
 	}
 	ip := net.ParseIP(ipAddr)
 	if ip == nil {
-		return false, fmt.Errorf("ip is nil")
+		return false, errors.New("ip is nil")
 	}
 	return ipNet.Contains(ip), nil
 }

@@ -1,7 +1,7 @@
 package filelock
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"testing"
 
@@ -31,7 +31,7 @@ var _ = Describe("WithWriteLock", func() {
 	})
 
 	It("returns the inner function error", func() {
-		origError := fmt.Errorf("error")
+		origError := errors.New("error")
 		locked, lerr, ferr := WithWriteLock(dir, func() error { return origError })
 		Expect(locked).To(BeTrue())
 		Expect(lerr).ToNot(HaveOccurred())
@@ -107,7 +107,7 @@ var _ = Describe("WithReadLock", func() {
 	})
 
 	It("returns the inner function error", func() {
-		origError := fmt.Errorf("error")
+		origError := errors.New("error")
 		locked, lerr, ferr := WithReadLock(dir, func() error { return origError })
 		Expect(locked).To(BeTrue())
 		Expect(lerr).ToNot(HaveOccurred())

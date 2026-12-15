@@ -19,6 +19,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -244,7 +245,7 @@ func EnqueueExistingImageClusterInstall(mgr manager.Manager) {
 	// Wait for cache to sync
 	setupLog.Info("Waiting for cache to sync...")
 	if synced := mgr.GetCache().WaitForCacheSync(ctx); !synced {
-		setupLog.Error(fmt.Errorf("Failed to wait for cache to sync"), "failed to wait for cache to sync while enqueuing existing ImageClusterInstall")
+		setupLog.Error(errors.New("Failed to wait for cache to sync"), "failed to wait for cache to sync while enqueuing existing ImageClusterInstall")
 		os.Exit(1)
 	}
 	setupLog.Info("Cache successfully started and synced")
@@ -269,7 +270,7 @@ func EnqueueExistingImageClusterInstall(mgr manager.Manager) {
 
 func serviceURL(opts *controllers.ImageClusterInstallReconcilerOptions) (string, error) {
 	if opts.ServiceName == "" || opts.ServiceNamespace == "" || opts.ServiceScheme == "" {
-		return "", fmt.Errorf("SERVICE_NAME, SERVICE_NAMESPACE, and SERVICE_SCHEME must be set")
+		return "", errors.New("SERVICE_NAME, SERVICE_NAMESPACE, and SERVICE_SCHEME must be set")
 	}
 
 	host := fmt.Sprintf("%s.%s.svc", opts.ServiceName, opts.ServiceNamespace)

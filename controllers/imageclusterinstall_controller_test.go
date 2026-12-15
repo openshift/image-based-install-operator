@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -571,7 +572,7 @@ var _ = Describe("Reconcile", func() {
 			Namespace: clusterInstallNamespace,
 			Name:      clusterInstallName,
 		}
-		installerMock.EXPECT().CreateInstallationIso(gomock.Any(), gomock.Any(), gomock.Any()).Return(fmt.Errorf("failed")).Times(1)
+		installerMock.EXPECT().CreateInstallationIso(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("failed")).Times(1)
 		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
 		Expect(err).To(HaveOccurred())
 	})
@@ -711,7 +712,7 @@ var _ = Describe("Reconcile", func() {
 		// Verify the status remains empty (reconcile stopped early)
 		updatedICI := &v1alpha1.ImageClusterInstall{}
 		Expect(c.Get(ctx, key, updatedICI)).To(Succeed())
-		Expect(len(updatedICI.Status.Conditions)).To(Equal(0))
+		Expect(updatedICI.Status.Conditions).To(BeEmpty())
 		Expect(updatedICI.Status.InstallRestarts).To(Equal(0))
 		Expect(updatedICI.Status.BareMetalHostRef).To(BeNil())
 		Expect(updatedICI.Status.BootTime.IsZero()).To(BeTrue())
@@ -805,9 +806,9 @@ var _ = Describe("Reconcile", func() {
 		infoOut := &installertypes.InstallConfig{}
 		Expect(json.Unmarshal(content, infoOut)).To(Succeed())
 
-		Expect(len(infoOut.ImageDigestSources)).To(Equal(2))
-		Expect(infoOut.ImageDigestSources).To(Equal(installer.ConvertIDMToIDS(imageDigestMirrors)))
-		Expect(len(infoOut.ImageDigestSources[0].Mirrors)).To(Equal(1))
+		Expect(infoOut.ImageDigestSources).To(HaveLen(2))
+		Expect(infoOut.ImageDigestSources).To(Equal(installer.ConvertIDMToIDs(imageDigestMirrors)))
+		Expect(infoOut.ImageDigestSources[0].Mirrors).To(HaveLen(1))
 
 	})
 
@@ -845,10 +846,10 @@ var _ = Describe("Reconcile", func() {
 		Expect(err).NotTo(HaveOccurred())
 		config := &imagebased.Config{}
 		Expect(json.Unmarshal(content, config)).To(Succeed())
-		var jsonMap map[string]interface{}
+		var jsonMap map[string]any
 		Expect(yaml.Unmarshal([]byte(validNMStateConfigBMH), &jsonMap)).To(Succeed())
 
-		var networkConfigMap map[string]interface{}
+		var networkConfigMap map[string]any
 		Expect(yaml.Unmarshal(config.NetworkConfig.Raw, &networkConfigMap)).To(Succeed())
 		Expect(networkConfigMap).To(Equal(jsonMap))
 	})
@@ -2960,7 +2961,7 @@ var _ = Describe("mapBMHToICI", func() {
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 
 		requests := r.mapBMHToICI(ctx, bmh)
-		Expect(len(requests)).To(Equal(1))
+		Expect(requests).To(HaveLen(1))
 		Expect(requests[0].NamespacedName).To(Equal(types.NamespacedName{
 			Name:      clusterInstallName,
 			Namespace: clusterInstallNamespace,
@@ -2998,7 +2999,7 @@ var _ = Describe("mapBMHToICI", func() {
 		}
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 		requests := r.mapBMHToICI(ctx, bmh)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 })
 
@@ -3042,7 +3043,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(1))
+		Expect(requests).To(HaveLen(1))
 		Expect(requests[0].NamespacedName).To(Equal(types.NamespacedName{
 			Name:      clusterInstallName,
 			Namespace: clusterInstallNamespace,
@@ -3060,7 +3061,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 
 	It("returns an empty list when the cluster install does not match our GVK", func() {
@@ -3081,7 +3082,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 })
 
