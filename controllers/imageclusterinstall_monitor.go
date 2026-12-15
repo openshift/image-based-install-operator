@@ -18,6 +18,8 @@ package controllers
 
 import (
 	"context"
+	"errors"
+
 	// These are required for image parsing to work correctly with digest-based pull specs
 	// See: https://github.com/opencontainers/go-digest/blob/v1.0.0/README.md#usage
 	_ "crypto/sha256"
@@ -186,7 +188,7 @@ func (r *ImageClusterInstallMonitor) checkClusterStatus(ctx context.Context,
 
 func (r *ImageClusterInstallMonitor) spokeClient(ctx context.Context, ici *v1alpha1.ImageClusterInstall) (client.Client, error) {
 	if ici.Spec.ClusterMetadata == nil || ici.Spec.ClusterMetadata.AdminKubeconfigSecretRef.Name == "" {
-		return nil, fmt.Errorf("kubeconfig secret must be set to get spoke client")
+		return nil, errors.New("kubeconfig secret must be set to get spoke client")
 	}
 	key := types.NamespacedName{
 		Namespace: ici.Namespace,
@@ -234,16 +236,16 @@ func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
 	// Predicate that check if BootTime is initialized
 	bootTimeInitialized := predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			obj := e.ObjectNew.(*v1alpha1.ImageClusterInstall)
-			return !obj.Status.BootTime.IsZero()
+			obj, ok := e.ObjectNew.(*v1alpha1.ImageClusterInstall)
+			return ok && !obj.Status.BootTime.IsZero()
 		},
-		CreateFunc: func(e event.CreateEvent) bool {
+		CreateFunc: func(_ event.CreateEvent) bool {
 			return false // Do not trigger on create events
 		},
-		DeleteFunc: func(e event.DeleteEvent) bool {
+		DeleteFunc: func(_ event.DeleteEvent) bool {
 			return false // Do not trigger on delete events
 		},
-		GenericFunc: func(e event.GenericEvent) bool {
+		GenericFunc: func(_ event.GenericEvent) bool {
 			return false // Ignore generic events
 		},
 	}

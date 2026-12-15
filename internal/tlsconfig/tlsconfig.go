@@ -14,8 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TLSConfigResult holds the resolved TLS configuration
-type TLSConfigResult struct {
+// Result holds the resolved TLS configuration
+type Result struct {
 	TLSConfig          func(*tls.Config)
 	TLSAdherencePolicy configv1.TLSAdherencePolicy
 	TLSProfileSpec     configv1.TLSProfileSpec
@@ -24,15 +24,15 @@ type TLSConfigResult struct {
 var log = ctrl.Log.WithName("tlsconfig")
 
 // ResolveTLSConfig loads TLS settings from the APIServer, honoring spec.tlsAdherence and spec.tlsSecurityProfile
-func ResolveTLSConfig(ctx context.Context, restConfig *rest.Config) (TLSConfigResult, error) {
+func ResolveTLSConfig(ctx context.Context, restConfig *rest.Config) (Result, error) {
 	scheme := runtime.NewScheme()
 	if err := configv1.AddToScheme(scheme); err != nil {
-		return TLSConfigResult{}, fmt.Errorf("unable to add config.openshift.io/v1 to scheme: %w", err)
+		return Result{}, fmt.Errorf("unable to add config.openshift.io/v1 to scheme: %w", err)
 	}
 
 	k8sClient, err := client.New(restConfig, client.Options{Scheme: scheme})
 	if err != nil {
-		return TLSConfigResult{}, fmt.Errorf("unable to create Kubernetes client: %w", err)
+		return Result{}, fmt.Errorf("unable to create Kubernetes client: %w", err)
 	}
 
 	tlsAdherencePolicy, err := crtls.FetchAPIServerTLSAdherencePolicy(ctx, k8sClient)
@@ -57,7 +57,7 @@ func ResolveTLSConfig(ctx context.Context, restConfig *rest.Config) (TLSConfigRe
 	}
 	tlsConfig := profileTLSConfig
 
-	return TLSConfigResult{
+	return Result{
 		TLSConfig:          tlsConfig,
 		TLSAdherencePolicy: tlsAdherencePolicy,
 		TLSProfileSpec:     tlsProfileSpec,

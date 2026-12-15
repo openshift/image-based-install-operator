@@ -11,15 +11,131 @@ output:
       print-issued-lines: true
       print-linter-name: true
 linters:
+  # errcheck, govet, ineffassign, staticcheck and unused are on by default.
   enable:
-    - staticcheck
-    - unused
-    - govet
     - gocyclo
     - gosec
     - unconvert
+    # error handling
+    - errchkjson
+    - errname
     - errorlint
+    - forcetypeassert
+    - nilerr
+    - nilnesserr
+    # likely bugs
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - containedctx
+    - contextcheck
+    - durationcheck
+    - exhaustive
+    - fatcontext
+    - gocheckcompilerdirectives
+    - goprintffuncname
+    - loggercheck
+    - makezero
+    - musttag
+    - noctx
+    - nosprintfhostport
+    - reassign
+    - recvcheck
+    - unparam
+    - wastedassign
+    # current Go idioms
+    - copyloopvar
+    - exptostd
+    - intrange
+    - mirror
+    - modernize
+    - perfsprint
+    - predeclared
+    - usestdlibvars
+    - usetesting
+    # code quality
+    - dupword
+    - gocritic
+    - misspell
+    - nakedret
+    - nolintlint
+    - revive
+    # tests
+    - ginkgolinter
+    - thelper
+    - tparallel
   settings:
+    errcheck:
+      check-type-assertions: true
+    gocritic:
+      disabled-checks:
+        # main() exits on setup errors after deferring a context cancel; nothing is leaked.
+        - exitAfterDefer
+        # Fixing these changes the field descriptions in the generated CRD and the bundle.
+        - deprecatedComment
+    modernize:
+      disable:
+        # new(expr) needs Go 1.26 and would not compile on the release branches.
+        - newexpr
+    ginkgolinter:
+      forbid-focus-container: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      # Listing rules replaces revive's default set, so the defaults are repeated here.
+      rules:
+        - name: dot-imports
+          arguments:
+            - allowed-packages:
+                - github.com/onsi/ginkgo/v2
+                - github.com/onsi/gomega
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+        # on top of the defaults
+        - name: atomic
+        - name: bool-literal-in-expr
+        - name: constant-logical-expr
+        - name: datarace
+        - name: deep-exit
+        - name: defer
+        - name: duplicated-imports
+        - name: early-return
+        - name: identical-branches
+        - name: modifies-value-receiver
+        - name: range-val-address
+        - name: range-val-in-closure
+        - name: redundant-import-alias
+        - name: string-of-int
+        - name: time-equal
+        - name: unconditional-recursion
+        - name: unnecessary-stmt
+        - name: use-any
+        - name: use-errors-new
+        - name: useless-break
+        - name: waitgroup-by-value
     govet:
       enable:
         - shadow
@@ -58,6 +174,18 @@ linters:
     - linters:
         - gosec
       text: 'G306: Expect WriteFile permissions to be 0600 or less'
+    # The binaries under cmd/ exit from their setup helpers.
+    - linters:
+        - revive
+      path: ^cmd/
+      text: 'deep-exit:'
+    # Renaming imageUrl conflicts with openshift/image-based-install-operator#1004; drop this once it merges.
+    - linters:
+        - revive
+      text: 'var-naming: .* imageUrl should be imageURL'
+    - linters:
+        - unparam
+      path: _test\.go
     # The image path is built from the request URL. Its segments are validated in the
     # handler (openshift/image-based-install-operator#1004), which taint analysis cannot see.
     - linters:

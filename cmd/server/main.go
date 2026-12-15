@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
-	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -66,7 +65,7 @@ func main() {
 	}
 	http.Handle("/images/", s)
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%s", Options.Port),
+		Addr:              ":" + Options.Port,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -77,11 +76,11 @@ func main() {
 	go func() {
 		var err error
 		if Options.HTTPSKeyFile != "" && Options.HTTPSCertFile != "" {
-			var tlsResult tlsconfig.TLSConfigResult
+			var tlsResult tlsconfig.Result
 			log.Infof("Starting https handler on %s...", server.Addr)
 
 			restCfg := ctrl.GetConfigOrDie()
-			tlsResult, err = tlsconfig.ResolveTLSConfig(context.Background(), restCfg)
+			tlsResult, err = tlsconfig.ResolveTLSConfig(watchCtx, restCfg)
 			if err != nil {
 				log.WithError(err).Fatal("unable to configure HTTPS TLS")
 				os.Exit(1)
@@ -127,7 +126,7 @@ func main() {
 	}
 }
 
-func watchAndExitOnTLSChange(ctx context.Context, log *logrus.Logger, configClient configclientset.Interface, current tlsconfig.TLSConfigResult, requestShutdown chan<- struct{}) {
+func watchAndExitOnTLSChange(ctx context.Context, log *logrus.Logger, configClient configclientset.Interface, current tlsconfig.Result, requestShutdown chan<- struct{}) {
 	defer requestGracefulShutdown(requestShutdown)
 	w, err := configClient.ConfigV1().APIServers().Watch(ctx, metav1.ListOptions{
 		FieldSelector: "metadata.name=cluster",

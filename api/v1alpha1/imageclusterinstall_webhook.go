@@ -54,7 +54,7 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 
 	oldClusterInstall, ok := old.(*ImageClusterInstall)
 	if !ok {
-		return nil, fmt.Errorf("old object is not an ImageClusterInstall")
+		return nil, errors.New("old object is not an ImageClusterInstall")
 	}
 
 	// Allow update if it's not the spec
@@ -63,7 +63,7 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 	}
 	// block update if the installation started
 	if installationStarted(oldClusterInstall) {
-		return nil, fmt.Errorf("cannot update ImageClusterInstall when the configImage is ready")
+		return nil, errors.New("cannot update ImageClusterInstall when the configImage is ready")
 	}
 	return nil, nil
 }
@@ -165,7 +165,7 @@ func getEffectiveMachineNetworks(legacyMachineNetwork string, machineNetworks []
 
 func isValidNetworkCidr(networkCIDR string) error {
 	if networkCIDR == "" {
-		return fmt.Errorf("network CIDR is empty")
+		return errors.New("network CIDR is empty")
 	}
 
 	_, _, err := net.ParseCIDR(networkCIDR)
