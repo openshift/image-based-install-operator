@@ -1287,7 +1287,12 @@ func (r *ImageClusterInstallReconciler) validatePullSecret(pullSecret string) er
 			errs = append(errs, fmt.Errorf("invalid pull secret: %q JSON-object requires 'auth' field", d))
 			continue
 		}
-		data, err := base64.StdEncoding.DecodeString(auth.(string))
+		authStr, ok := auth.(string)
+		if !ok {
+			errs = append(errs, fmt.Errorf("invalid pull secret: 'auth' field of %q is not a string", d))
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(authStr)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("invalid pull secret: 'auth' fields of %q are not base64-encoded", d))
 			continue
