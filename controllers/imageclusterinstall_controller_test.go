@@ -650,6 +650,28 @@ var _ = Describe("Reconcile", func() {
 		Expect(res).To(Equal(ctrl.Result{}))
 	})
 
+	It("pullSecret auth field is not a string", func() {
+		pullSecret = &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "ps",
+				Namespace: clusterInstallNamespace,
+			},
+			Data: map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{"auths":{"quay.io":{"auth":1}}}`)},
+		}
+		Expect(c.Update(ctx, pullSecret)).To(Succeed())
+		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
+		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
+
+		key := types.NamespacedName{
+			Namespace: clusterInstallNamespace,
+			Name:      clusterInstallName,
+		}
+		res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring(`'auth' field of "quay.io" is not a string`))
+		Expect(res).To(Equal(ctrl.Result{}))
+	})
+
 	It("sets restore status annotation on image cluster install", func() {
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
