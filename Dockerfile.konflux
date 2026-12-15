@@ -22,7 +22,7 @@ FROM registry.redhat.io/ubi9/ubi-minimal-pqc:latest@sha256:b280df203f9ec5d03439a
 ENV SUMMARY="The image-based-install-operator orchestrates image-based cluster installs from a central cluster using declarative APIs" \
     DESCRIPTION="The image-based-install operator creates the configuration ISO for image-based cluster installation and attaches that image to hosts using a BareMetalHost definition"
 
-ARG version=5.0
+ARG version=5.1
 
 LABEL name="multicluster-engine/image-based-install-rhel9" \
       cpe="cpe:/a:redhat:multicluster_engine:5.1::el9" \
