@@ -2,17 +2,25 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/config"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/google/uuid"
 	bmh_v1alpha1 "github.com/metal3-io/baremetal-operator/apis/metal3.io/v1alpha1"
@@ -519,5 +527,63 @@ var _ = Describe("Monitor", func() {
 		Expect(cond.Status).To(Equal(corev1.ConditionTrue))
 		Expect(cond.Reason).To(Equal(v1alpha1.InstallSucceededReason))
 		Expect(cond.Message).To(Equal(v1alpha1.InstallSucceededMessage))
+	})
+
+	It("resumes monitoring an install that was in progress when the operator restarted", func() {
+		clusterInstall.Status.BootTime = metav1.Now()
+		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
+		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
+
+		// The API server only ever lists the existing install, it never sends an update for it
+		gvk := v1alpha1.GroupVersion.WithKind("ImageClusterInstall")
+		list := &v1alpha1.ImageClusterInstallList{
+			TypeMeta: metav1.TypeMeta{APIVersion: gvk.GroupVersion().String(), Kind: gvk.Kind + "List"},
+			ListMeta: metav1.ListMeta{ResourceVersion: "1"},
+			Items:    []v1alpha1.ImageClusterInstall{*clusterInstall},
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if req.URL.Query().Get("sendInitialEvents") != "" {
+				// Makes the client fall back to a plain list
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if req.URL.Query().Get("watch") != "" {
+				_ = http.NewResponseController(w).Flush()
+				<-req.Context().Done()
+				return
+			}
+			_ = json.NewEncoder(w).Encode(list)
+		}))
+		DeferCleanup(server.Close)
+
+		mgr, err := ctrl.NewManager(&rest.Config{Host: server.URL}, ctrl.Options{
+			Scheme:  scheme.Scheme,
+			Metrics: metricsserver.Options{BindAddress: "0"},
+			// Controller names must be unique per process, so without this a repeated run fails
+			Controller: config.Controller{SkipNameValidation: ptr.To(true)},
+			MapperProvider: func(*rest.Config, *http.Client) (meta.RESTMapper, error) {
+				mapper := meta.NewDefaultRESTMapper(nil)
+				mapper.Add(gvk, meta.RESTScopeNamespace)
+				return mapper, nil
+			},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		r.Options = &ImageClusterInstallReconcilerOptions{MaxConcurrentReconciles: 1}
+		Expect(r.SetupWithManager(mgr)).To(Succeed())
+
+		mgrCtx, stop := context.WithCancel(ctx)
+		stopped := make(chan error, 1)
+		go func() { stopped <- mgr.Start(mgrCtx) }()
+		DeferCleanup(func() {
+			stop()
+			Eventually(stopped, "10s").Should(Receive(BeNil()))
+		})
+
+		Eventually(func(g Gomega) {
+			ici := &v1alpha1.ImageClusterInstall{}
+			g.Expect(c.Get(ctx, client.ObjectKeyFromObject(clusterInstall), ici)).To(Succeed())
+			g.Expect(InstallationCompleted(ici)).To(BeTrue())
+		}, "10s", "50ms").Should(Succeed())
 	})
 })

@@ -32,7 +32,6 @@ import (
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	configv1 "github.com/openshift/api/config/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -230,41 +229,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	go EnqueueExistingImageClusterInstall(mgr)
-
 	setupLog.Info("starting manager")
 	if err := mgr.Start(ctx); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
-	}
-}
-
-func EnqueueExistingImageClusterInstall(mgr manager.Manager) {
-	ctx := context.Background()
-
-	// Wait for cache to sync
-	setupLog.Info("Waiting for cache to sync...")
-	if synced := mgr.GetCache().WaitForCacheSync(ctx); !synced {
-		setupLog.Error(errors.New("Failed to wait for cache to sync"), "failed to wait for cache to sync while enqueuing existing ImageClusterInstall")
-		os.Exit(1)
-	}
-	setupLog.Info("Cache successfully started and synced")
-
-	// List existing resources and enqueue those with ClusterInstallCompleted condition false
-	var icilList v1alpha1.ImageClusterInstallList
-	if err := mgr.GetClient().List(ctx, &icilList); err != nil {
-		setupLog.Error(err, "Failed to list ImageClusterInstall")
-		os.Exit(1)
-	}
-
-	for _, ici := range icilList.Items {
-		if !controllers.InstallationCompleted(&ici) {
-			setupLog.Info("Enqueuing existing ImageClusterInstall:", "namespace", ici.Namespace, "name", ici.Name)
-			// Triggers reconciliation
-			if err := mgr.GetClient().Status().Update(ctx, &ici); err != nil {
-				setupLog.Info("Failed to requeue ImageClusterInstall", "namespace", ici.Namespace, "name", ici.Name)
-			}
-		}
 	}
 }
 
