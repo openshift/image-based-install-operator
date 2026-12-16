@@ -12,7 +12,9 @@
         "backplane-2.9",
         "backplane-2.10",
         "backplane-2.11",
-        "backplane-2.17"
+        "backplane-2.17",
+        "backplane-5.0",
+        "backplane-5.1"
     ],
     "prHourlyLimit": 10,
     "prConcurrentLimit": 10,
