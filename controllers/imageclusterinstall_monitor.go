@@ -236,15 +236,19 @@ func (r *ImageClusterInstallMonitor) spokeClient(ctx context.Context, ici *v1alp
 	return spokeClient, nil
 }
 
-func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
-	// Predicate that check if BootTime is initialized
-	bootTimeInitialized := predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			obj, ok := e.ObjectNew.(*v1alpha1.ImageClusterInstall)
-			return ok && !obj.Status.BootTime.IsZero()
+// installStarted selects installs whose host was told to boot (BootTime is set).
+// When the operator restarts, installs that are already running show up as create events.
+func installStarted() predicate.Funcs {
+	hasBootTime := func(obj client.Object) bool {
+		ici, ok := obj.(*v1alpha1.ImageClusterInstall)
+		return ok && !ici.Status.BootTime.IsZero()
+	}
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool {
+			return hasBootTime(e.Object)
 		},
-		CreateFunc: func(_ event.CreateEvent) bool {
-			return false // Do not trigger on create events
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return hasBootTime(e.ObjectNew)
 		},
 		DeleteFunc: func(_ event.DeleteEvent) bool {
 			return false // Do not trigger on delete events
@@ -253,13 +257,16 @@ func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
 			return false // Ignore generic events
 		},
 	}
+}
+
+func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
 	r.Log.Infof("Setting up controller ImageClusterInstallMonitor with %d concurrent reconciles", r.Options.MaxConcurrentReconciles)
 
 	if err := ctrl.NewControllerManagedBy(mgr).
 		Named("ImageClusterInstallMonitor").
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles}).
 		For(&v1alpha1.ImageClusterInstall{}).
-		WithEventFilter(bootTimeInitialized).
+		WithEventFilter(installStarted()).
 		Complete(r); err != nil {
 		return fmt.Errorf("failed to set up the ImageClusterInstallMonitor controller: %w", err)
 	}
