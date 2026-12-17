@@ -94,6 +94,9 @@
             "groupName": "UBI Runtime Images",
             "addLabels": [
                 "ubi"
+            ],
+            "schedule": [
+                "on Saturday"
             ]
         },
         {
