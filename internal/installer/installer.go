@@ -3,10 +3,10 @@ package installer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
-	"github.com/go-openapi/swag"
 	apicfgv1 "github.com/openshift/api/config/v1"
 	aiv1beta1 "github.com/openshift/assisted-service/api/v1beta1"
 	hivev1 "github.com/openshift/hive/apis/hive/v1"
@@ -21,6 +21,7 @@ import (
 	"github.com/openshift/installer/pkg/types/none"
 	"github.com/sirupsen/logrus"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/openshift/image-based-install-operator/api/v1alpha1"
 	"github.com/openshift/image-based-install-operator/internal/credentials"
@@ -51,11 +52,11 @@ func (i *installer) CreateInstallationIso(ctx context.Context, log logrus.FieldL
 	return fetcher.FetchAndPersist(ctx, assets)
 }
 
-func WriteImageBaseConfig(ctx context.Context,
+func WriteImageBaseConfig(_ context.Context,
 	ici *v1alpha1.ImageClusterInstall,
 	releaseRegistry, nmstateConfig, file string) error {
 	if ici.Spec.ClusterMetadata == nil || ici.Spec.ClusterMetadata.ClusterID == "" || ici.Spec.ClusterMetadata.InfraID == "" {
-		return fmt.Errorf("clusterID and infraID are missing from cluster metadata")
+		return errors.New("clusterID and infraID are missing from cluster metadata")
 	}
 
 	config := &imagebased.Config{
@@ -91,11 +92,11 @@ func WriteInstallConfig(
 		Networking: &installertypes.Networking{NetworkType: "OVNKubernetes"},
 		SSHKey:     ici.Spec.SSHKey,
 		ControlPlane: &installertypes.MachinePool{
-			Replicas: swag.Int64(1),
+			Replicas: ptr.To[int64](1),
 			Name:     "master",
 		},
 		Compute: []installertypes.MachinePool{{
-			Replicas: swag.Int64(0),
+			Replicas: ptr.To[int64](0),
 			Name:     "worker",
 		}},
 		PullSecret: psData,
@@ -120,7 +121,7 @@ func WriteInstallConfig(
 	}
 
 	if ici.Spec.ImageDigestSources != nil {
-		installConfig.ImageDigestSources = ConvertIDMToIDS(ici.Spec.ImageDigestSources)
+		installConfig.ImageDigestSources = ConvertIDMToIDs(ici.Spec.ImageDigestSources)
 	}
 
 	data, err := json.Marshal(installConfig)
@@ -166,7 +167,7 @@ func proxy(iciProxy *v1alpha1.Proxy) *installertypes.Proxy {
 	}
 }
 
-func ConvertIDMToIDS(imageDigestMirrors []apicfgv1.ImageDigestMirrors) []installertypes.ImageDigestSource {
+func ConvertIDMToIDs(imageDigestMirrors []apicfgv1.ImageDigestMirrors) []installertypes.ImageDigestSource {
 	imageDigestSources := make([]installertypes.ImageDigestSource, len(imageDigestMirrors))
 	for i, idm := range imageDigestMirrors {
 		imageDigestSources[i] = installertypes.ImageDigestSource{

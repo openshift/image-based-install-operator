@@ -39,7 +39,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 	It("update succeeds when hostname is valid and image isn't ready", func() {
 		oldClusterInstall := &ImageClusterInstall{
@@ -58,7 +58,7 @@ var _ = Describe("ValidateUpdate", func() {
 		newClusterInstall.Spec.Hostname = "other-valid-hostname"
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 	It("update fail when ssh key is invalid and image isn't ready", func() {
 		oldClusterInstall := &ImageClusterInstall{
@@ -124,7 +124,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).ToNot(BeNil())
+		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("cannot update ImageClusterInstall when the configImage is ready"))
 	})
 
@@ -142,7 +142,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateCreate()
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 	It("create fail when ssh key is invalid", func() {
 		newClusterInstall := &ImageClusterInstall{
@@ -208,7 +208,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateCreate()
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("create fail when machine networks have invalid CIDR", func() {
@@ -248,7 +248,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateCreate()
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("create fail when proxy is invalid", func() {
@@ -292,7 +292,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("update fails BMH ref update when installation started", func() {
@@ -318,7 +318,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).ToNot(BeNil())
+		Expect(err).To(HaveOccurred())
 	})
 
 	It("succeeds when BMH ref updated", func() {
@@ -343,7 +343,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("succeeds status update when image is ready", func() {
@@ -373,7 +373,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("metadata update succeeds when image is ready", func() {
@@ -398,7 +398,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("fail status and spec update when installation started", func() {
@@ -431,7 +431,7 @@ var _ = Describe("ValidateUpdate", func() {
 
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).NotTo(BeNil())
+		Expect(err).To(HaveOccurred())
 	})
 
 	It("allows ClusterMetadata updates when image is ready", func() {
@@ -461,6 +461,6 @@ var _ = Describe("ValidateUpdate", func() {
 		}
 		warns, err := newClusterInstall.ValidateUpdate(oldClusterInstall)
 		Expect(warns).To(BeNil())
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 })

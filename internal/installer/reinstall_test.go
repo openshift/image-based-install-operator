@@ -23,7 +23,6 @@ cluster_id: e6a68c95-ee5c-4edd-9bb1-8141ac3eb348
 infra_id: test-sktvm
 `
 
-//nolint:gosec // fake credentials for testing
 const validInstallConfig = `
 apiVersion: v1
 baseDomain: example.com
@@ -171,16 +170,16 @@ var _ = Describe("WriteReinstallData", func() {
 
 	DescribeTable("reinstall validations",
 		func(reconfigKey, reconfigValue, errSubstring string) {
-			seedReconfig := map[string]interface{}{}
+			seedReconfig := map[string]any{}
 			Expect(json.Unmarshal([]byte(secretSeedReconfig), &seedReconfig)).To(Succeed())
-			seedReconfig[reconfigKey] = interface{}(reconfigValue)
+			seedReconfig[reconfigKey] = any(reconfigValue)
 			data, err := json.Marshal(seedReconfig)
 			Expect(err).ToNot(HaveOccurred())
 
 			idData := credentials.IdentityData{
 				Kubeconfig:        []byte("kubeconfig"),
 				KubeadminPassword: []byte("password"),
-				SeedReconfig:      []byte(data), //nolint:unconvert
+				SeedReconfig:      data,
 			}
 
 			err = inst.WriteReinstallData(context.Background(), tmpWorkDir, isoWorkDir, idData)

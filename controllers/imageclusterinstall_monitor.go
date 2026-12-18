@@ -18,6 +18,8 @@ package controllers
 
 import (
 	"context"
+	"errors"
+
 	// These are required for image parsing to work correctly with digest-based pull specs
 	// See: https://github.com/opencontainers/go-digest/blob/v1.0.0/README.md#usage
 	_ "crypto/sha256"
@@ -93,7 +95,8 @@ func (r *ImageClusterInstallMonitor) monitorInstallationProgress(
 	}
 	if !bmh.Status.PoweredOn {
 		log.Infof("BareMetalHost %s/%s is not powered on yet", bmh.Name, bmh.Namespace)
-		timedout, err := r.handleClusterTimeout(ctx, log, ici, r.DefaultInstallTimeout)
+		var timedout bool
+		timedout, err = r.handleClusterTimeout(ctx, log, ici, r.DefaultInstallTimeout)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -102,7 +105,7 @@ func (r *ImageClusterInstallMonitor) monitorInstallationProgress(
 			// in case of timeout we want to requeue after 1 hour
 			return ctrl.Result{RequeueAfter: time.Hour}, nil
 		}
-		if err := r.setClusterInstallingConditions(ctx, ici, "Waiting for BMH to power on"); err != nil {
+		if err = r.setClusterInstallingConditions(ctx, ici, "Waiting for BMH to power on"); err != nil {
 			log.WithError(err).Error("failed to set installing conditions")
 		}
 		return ctrl.Result{RequeueAfter: time.Minute}, nil
@@ -185,7 +188,7 @@ func (r *ImageClusterInstallMonitor) checkClusterStatus(ctx context.Context,
 
 func (r *ImageClusterInstallMonitor) spokeClient(ctx context.Context, ici *v1alpha1.ImageClusterInstall) (client.Client, error) {
 	if ici.Spec.ClusterMetadata == nil || ici.Spec.ClusterMetadata.AdminKubeconfigSecretRef.Name == "" {
-		return nil, fmt.Errorf("kubeconfig secret must be set to get spoke client")
+		return nil, errors.New("kubeconfig secret must be set to get spoke client")
 	}
 	key := types.NamespacedName{
 		Namespace: ici.Namespace,
@@ -223,7 +226,7 @@ func (r *ImageClusterInstallMonitor) spokeClient(ctx context.Context, ici *v1alp
 
 	spokeClient, err := client.New(restConfig, client.Options{Scheme: schemes})
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize spoke client: %s", err)
+		return nil, fmt.Errorf("failed to initialize spoke client: %w", err)
 	}
 
 	return spokeClient, nil
@@ -233,16 +236,16 @@ func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
 	// Predicate that check if BootTime is initialized
 	bootTimeInitialized := predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			obj := e.ObjectNew.(*v1alpha1.ImageClusterInstall)
-			return !obj.Status.BootTime.IsZero()
+			obj, ok := e.ObjectNew.(*v1alpha1.ImageClusterInstall)
+			return ok && !obj.Status.BootTime.IsZero()
 		},
-		CreateFunc: func(e event.CreateEvent) bool {
+		CreateFunc: func(_ event.CreateEvent) bool {
 			return false // Do not trigger on create events
 		},
-		DeleteFunc: func(e event.DeleteEvent) bool {
+		DeleteFunc: func(_ event.DeleteEvent) bool {
 			return false // Do not trigger on delete events
 		},
-		GenericFunc: func(e event.GenericEvent) bool {
+		GenericFunc: func(_ event.GenericEvent) bool {
 			return false // Ignore generic events
 		},
 	}

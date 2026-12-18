@@ -2,7 +2,7 @@ package credentials
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"testing"
 
@@ -11,7 +11,7 @@ import (
 	hivev1 "github.com/openshift/hive/apis/hive/v1"
 	"github.com/openshift/image-based-install-operator/api/v1alpha1"
 	"github.com/sirupsen/logrus"
-	gomock "go.uber.org/mock/gomock"
+	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -23,7 +23,7 @@ import (
 const (
 	kubeconfigData = "kubeconfig"
 	kubeAdminData  = "kubeadmin"
-	//nolint:gosec // fake credentials for testing
+
 	seedReconfigData = `{
   "additionalTrustBundle": {
     "userCaBundle": "",
@@ -267,7 +267,7 @@ var _ = Describe("Credentials", func() {
 
 			Expect(cm.createOrUpdateClusterCredentialSecret(ctx, log, clusterDeployment, name, data, "thing")).To(Succeed())
 			Expect(c.Get(ctx, key, &secret)).To(Succeed())
-			Expect(len(secret.OwnerReferences)).To(Equal(1))
+			Expect(secret.OwnerReferences).To(HaveLen(1))
 			Expect(secret.OwnerReferences[0].Name).To(Equal(clusterDeployment.Name))
 		})
 
@@ -396,7 +396,7 @@ var _ = Describe("Credentials", func() {
 			secretName := "mysecret"
 			key := "asdf"
 			ref := types.NamespacedName{Name: secretName, Namespace: clusterDeployment.Namespace}
-			mockClient.EXPECT().Get(gomock.Any(), ref, gomock.Any()).Return(fmt.Errorf("Get failed"))
+			mockClient.EXPECT().Get(gomock.Any(), ref, gomock.Any()).Return(errors.New("Get failed"))
 			_, _, err := cm.getSecretContent(ctx, ref, key)
 
 			Expect(err).To(HaveOccurred())
@@ -433,7 +433,7 @@ var _ = Describe("Credentials", func() {
 			defer mockCtrl.Finish()
 			mockClient := NewMockClient(mockCtrl)
 			cm.Client = mockClient
-			mockClient.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(fmt.Errorf("Get failed"))
+			mockClient.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("Get failed"))
 
 			_, _, err := cm.ClusterIdentitySecrets(ctx, clusterDeployment)
 
@@ -448,7 +448,7 @@ func createTempFile(prefix, data string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	_, err = f.Write([]byte(data))
+	_, err = f.WriteString(data)
 	if err != nil {
 		return "", err
 	}

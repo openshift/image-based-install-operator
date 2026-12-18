@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -161,7 +162,7 @@ type failFirstDataImagePatch struct {
 func (f *failFirstDataImagePatch) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
 	if _, ok := obj.(*bmh_v1alpha1.DataImage); ok && !f.failed {
 		f.failed = true
-		return fmt.Errorf("the object has been modified")
+		return errors.New("the object has been modified")
 	}
 	return f.Client.Patch(ctx, obj, patch, opts...)
 }
@@ -510,7 +511,7 @@ var _ = Describe("Reconcile", func() {
 		clusterInstall.Spec.Hostname = "thing"
 		clusterInstall.Spec.SSHKey = "my ssh key"
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
-		r.initializeConditions(ctx, clusterInstall)
+		Expect(r.initializeConditions(ctx, clusterInstall)).To(Succeed())
 		cond := findCondition(clusterInstall.Status.Conditions, hivev1.ClusterInstallCompleted)
 		cond.Status = corev1.ConditionTrue
 		setClusterInstallCondition(&clusterInstall.Status.Conditions, *cond)
@@ -571,7 +572,7 @@ var _ = Describe("Reconcile", func() {
 			Namespace: clusterInstallNamespace,
 			Name:      clusterInstallName,
 		}
-		installerMock.EXPECT().CreateInstallationIso(gomock.Any(), gomock.Any(), gomock.Any()).Return(fmt.Errorf("failed")).Times(1)
+		installerMock.EXPECT().CreateInstallationIso(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("failed")).Times(1)
 		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
 		Expect(err).To(HaveOccurred())
 	})
@@ -650,6 +651,28 @@ var _ = Describe("Reconcile", func() {
 		Expect(res).To(Equal(ctrl.Result{}))
 	})
 
+	It("pullSecret auth field is not a string", func() {
+		pullSecret = &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "ps",
+				Namespace: clusterInstallNamespace,
+			},
+			Data: map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{"auths":{"quay.io":{"auth":1}}}`)},
+		}
+		Expect(c.Update(ctx, pullSecret)).To(Succeed())
+		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
+		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
+
+		key := types.NamespacedName{
+			Namespace: clusterInstallNamespace,
+			Name:      clusterInstallName,
+		}
+		res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring(`'auth' field of "quay.io" is not a string`))
+		Expect(res).To(Equal(ctrl.Result{}))
+	})
+
 	It("sets restore status annotation on image cluster install", func() {
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 		Expect(c.Create(ctx, clusterDeployment)).To(Succeed())
@@ -689,7 +712,7 @@ var _ = Describe("Reconcile", func() {
 		// Verify the status remains empty (reconcile stopped early)
 		updatedICI := &v1alpha1.ImageClusterInstall{}
 		Expect(c.Get(ctx, key, updatedICI)).To(Succeed())
-		Expect(len(updatedICI.Status.Conditions)).To(Equal(0))
+		Expect(updatedICI.Status.Conditions).To(BeEmpty())
 		Expect(updatedICI.Status.InstallRestarts).To(Equal(0))
 		Expect(updatedICI.Status.BareMetalHostRef).To(BeNil())
 		Expect(updatedICI.Status.BootTime.IsZero()).To(BeTrue())
@@ -783,9 +806,9 @@ var _ = Describe("Reconcile", func() {
 		infoOut := &installertypes.InstallConfig{}
 		Expect(json.Unmarshal(content, infoOut)).To(Succeed())
 
-		Expect(len(infoOut.ImageDigestSources)).To(Equal(2))
-		Expect(infoOut.ImageDigestSources).To(Equal(installer.ConvertIDMToIDS(imageDigestMirrors)))
-		Expect(len(infoOut.ImageDigestSources[0].Mirrors)).To(Equal(1))
+		Expect(infoOut.ImageDigestSources).To(HaveLen(2))
+		Expect(infoOut.ImageDigestSources).To(Equal(installer.ConvertIDMToIDs(imageDigestMirrors)))
+		Expect(infoOut.ImageDigestSources[0].Mirrors).To(HaveLen(1))
 
 	})
 
@@ -823,10 +846,10 @@ var _ = Describe("Reconcile", func() {
 		Expect(err).NotTo(HaveOccurred())
 		config := &imagebased.Config{}
 		Expect(json.Unmarshal(content, config)).To(Succeed())
-		var jsonMap map[string]interface{}
+		var jsonMap map[string]any
 		Expect(yaml.Unmarshal([]byte(validNMStateConfigBMH), &jsonMap)).To(Succeed())
 
-		var networkConfigMap map[string]interface{}
+		var networkConfigMap map[string]any
 		Expect(yaml.Unmarshal(config.NetworkConfig.Raw, &networkConfigMap)).To(Succeed())
 		Expect(networkConfigMap).To(Equal(jsonMap))
 	})
@@ -2938,7 +2961,7 @@ var _ = Describe("mapBMHToICI", func() {
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 
 		requests := r.mapBMHToICI(ctx, bmh)
-		Expect(len(requests)).To(Equal(1))
+		Expect(requests).To(HaveLen(1))
 		Expect(requests[0].NamespacedName).To(Equal(types.NamespacedName{
 			Name:      clusterInstallName,
 			Namespace: clusterInstallNamespace,
@@ -2976,7 +2999,7 @@ var _ = Describe("mapBMHToICI", func() {
 		}
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 		requests := r.mapBMHToICI(ctx, bmh)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 })
 
@@ -3020,7 +3043,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(1))
+		Expect(requests).To(HaveLen(1))
 		Expect(requests[0].NamespacedName).To(Equal(types.NamespacedName{
 			Name:      clusterInstallName,
 			Namespace: clusterInstallNamespace,
@@ -3038,7 +3061,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 
 	It("returns an empty list when the cluster install does not match our GVK", func() {
@@ -3059,7 +3082,7 @@ var _ = Describe("mapCDToICI", func() {
 		Expect(c.Create(ctx, cd)).To(Succeed())
 
 		requests := r.mapCDToICI(ctx, cd)
-		Expect(len(requests)).To(Equal(0))
+		Expect(requests).To(BeEmpty())
 	})
 })
 

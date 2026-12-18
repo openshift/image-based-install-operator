@@ -54,7 +54,7 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 
 	oldClusterInstall, ok := old.(*ImageClusterInstall)
 	if !ok {
-		return nil, fmt.Errorf("old object is not an ImageClusterInstall")
+		return nil, errors.New("old object is not an ImageClusterInstall")
 	}
 
 	// Allow update if it's not the spec
@@ -63,14 +63,14 @@ func (r *ImageClusterInstall) ValidateUpdate(old runtime.Object) (admission.Warn
 	}
 	// block update if the installation started
 	if installationStarted(oldClusterInstall) {
-		return nil, fmt.Errorf("cannot update ImageClusterInstall when the configImage is ready")
+		return nil, errors.New("cannot update ImageClusterInstall when the configImage is ready")
 	}
 	return nil, nil
 }
 
 func (r *ImageClusterInstall) validate() error {
 	if err := isValidSSHPublicKey(r.Spec.SSHKey); err != nil {
-		return fmt.Errorf("invalid ssh key: %v", err)
+		return fmt.Errorf("invalid ssh key: %w", err)
 	}
 	if err := isValidHostname(r.Spec.Hostname); err != nil {
 		return fmt.Errorf("invalid hostname: %w", err)
@@ -165,7 +165,7 @@ func getEffectiveMachineNetworks(legacyMachineNetwork string, machineNetworks []
 
 func isValidNetworkCidr(networkCIDR string) error {
 	if networkCIDR == "" {
-		return fmt.Errorf("network CIDR is empty")
+		return errors.New("network CIDR is empty")
 	}
 
 	_, _, err := net.ParseCIDR(networkCIDR)
