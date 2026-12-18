@@ -186,8 +186,7 @@ linters:
     - linters:
         - unparam
       path: _test\.go
-    # The image path is built from the request URL. Its segments are validated in the
-    # handler (openshift/image-based-install-operator#1004), which taint analysis cannot see.
+    # parseImagePath only accepts DNS-1123 labels as path segments, which taint analysis cannot see.
     - linters:
         - gosec
       path: internal/imageserver/imageserver\.go
