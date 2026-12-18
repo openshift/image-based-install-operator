@@ -67,7 +67,7 @@ func parseImagePath(path string) (namespace, uid, token string, ok bool) {
 // is not served.
 func (h *Handler) authorized(namespace, uid, token string) bool {
 	// namespace and uid were checked to be DNS-1123 labels in parseImagePath.
-	expected, err := os.ReadFile(controllers.ImageTokenPath(h.ConfigsDir, namespace, uid)) //nolint:gosec // G703: see above
+	expected, err := os.ReadFile(controllers.ImageTokenPath(h.ConfigsDir, namespace, uid))
 	if err != nil {
 		if !os.IsNotExist(err) {
 			h.Log.WithError(err).Errorf("failed to read image token for ImageClusterInstall %s/%s", namespace, uid)

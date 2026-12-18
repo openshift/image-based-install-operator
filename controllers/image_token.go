@@ -59,12 +59,12 @@ func (r *ImageClusterInstallReconciler) configImageURL(ctx context.Context, ici 
 		token = imageTokenFromURL(dataImage.Spec.URL, ici)
 	}
 	if token == "" {
-		if content, err := os.ReadFile(tokenPath); err == nil && ValidImageToken(string(bytes.TrimSpace(content))) {
+		if content, readErr := os.ReadFile(tokenPath); readErr == nil && ValidImageToken(string(bytes.TrimSpace(content))) {
 			token = string(bytes.TrimSpace(content))
 		} else {
 			buf := make([]byte, 32)
-			if _, err := rand.Read(buf); err != nil {
-				return "", fmt.Errorf("failed to generate image token: %w", err)
+			if _, randErr := rand.Read(buf); randErr != nil {
+				return "", fmt.Errorf("failed to generate image token: %w", randErr)
 			}
 			token = hex.EncodeToString(buf)
 		}
