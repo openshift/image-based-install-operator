@@ -162,7 +162,7 @@ type failFirstDataImagePatch struct {
 func (f *failFirstDataImagePatch) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
 	if _, ok := obj.(*bmh_v1alpha1.DataImage); ok && !f.failed {
 		f.failed = true
-		return fmt.Errorf("the object has been modified")
+		return errors.New("the object has been modified")
 	}
 	return f.Client.Patch(ctx, obj, patch, opts...)
 }

@@ -247,7 +247,7 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 	// - ImageCreationPending: when lock cannot be acquired, reconcile gets requeued for 5s later to try again.
 	// - ImageCreationFailed (default): any other unexpected error stops the reconcile loop with this reason.
 	cond.Reason = v1alpha1.ImageCreationFailedReason
-	imageUrl, res, err := r.createImage(ctx, ici, req, bmh, cd, &cond, log)
+	imageUrl, res, err := r.createImage(ctx, ici, bmh, cd, &cond, log)
 	if !res.IsZero() || err != nil {
 		return res, err
 	}
@@ -353,7 +353,6 @@ func (r *ImageClusterInstallReconciler) validateHost(
 func (r *ImageClusterInstallReconciler) createImage(
 	ctx context.Context,
 	ici *v1alpha1.ImageClusterInstall,
-	req ctrl.Request,
 	bmh *bmh_v1alpha1.BareMetalHost,
 	cd *hivev1.ClusterDeployment,
 	cond *hivev1.ClusterInstallCondition,
