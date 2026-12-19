@@ -173,21 +173,8 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 
 	// Nothing to do if the installation process started and the config.iso exists
-	if !ici.Status.BootTime.IsZero() {
-		cond := findCondition(ici.Status.Conditions, hivev1.ClusterInstallRequirementsMet)
-		if cond != nil && cond.Status == corev1.ConditionFalse {
-			r.setRequirementsMetCondition(ctx, ici,
-				corev1.ConditionTrue,
-				v1alpha1.HostConfigurationSucceededReason,
-				"configuration image is attached to the referenced host")
-		}
-		namespacesDir := filepath.Join(r.Options.DataDir, "namespaces")
-		clusterConfigDir := GetClusterConfigDir(namespacesDir, ici.Namespace, string(ici.UID))
-		// The image is not served without its token file, so go on to write that file if it is missing.
-		if verifyIsoAndAuthExists(clusterConfigDir) && fileExists(ImageTokenPath(namespacesDir, ici.Namespace, string(ici.UID))) {
-			return ctrl.Result{}, nil
-		}
-		log.Info("Running reconcile for ici with bootTime set")
+	if r.startedInstallIsServed(ctx, ici, log) {
+		return ctrl.Result{}, nil
 	}
 
 	if iciIsBeingRestored(ici) {
@@ -278,6 +265,28 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 	cond.Message = "configuration image is attached to the referenced host"
 
 	return ctrl.Result{}, nil
+}
+
+// startedInstallIsServed reports whether the installation has started and its image can still be served.
+func (r *ImageClusterInstallReconciler) startedInstallIsServed(ctx context.Context, ici *v1alpha1.ImageClusterInstall, log logrus.FieldLogger) bool {
+	if ici.Status.BootTime.IsZero() {
+		return false
+	}
+	cond := findCondition(ici.Status.Conditions, hivev1.ClusterInstallRequirementsMet)
+	if cond != nil && cond.Status == corev1.ConditionFalse {
+		r.setRequirementsMetCondition(ctx, ici,
+			corev1.ConditionTrue,
+			v1alpha1.HostConfigurationSucceededReason,
+			"configuration image is attached to the referenced host")
+	}
+	namespacesDir := filepath.Join(r.Options.DataDir, "namespaces")
+	clusterConfigDir := GetClusterConfigDir(namespacesDir, ici.Namespace, string(ici.UID))
+	// The image is not served without its token file, so go on to write that file if it is missing.
+	if verifyIsoAndAuthExists(clusterConfigDir) && fileExists(ImageTokenPath(namespacesDir, ici.Namespace, string(ici.UID))) {
+		return true
+	}
+	log.Info("Running reconcile for ici with bootTime set")
+	return false
 }
 
 func GetClusterConfigDir(namespacesDir, namespace, uid string) string {
