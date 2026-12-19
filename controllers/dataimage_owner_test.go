@@ -29,10 +29,11 @@ import (
 func withHostRefIndexes(b *fakeclient.ClientBuilder) *fakeclient.ClientBuilder {
 	index := func(field func(*v1alpha1.BareMetalHostReference) string) client.IndexerFunc {
 		return func(obj client.Object) []string {
-			if ref := obj.(*v1alpha1.ImageClusterInstall).Spec.BareMetalHostRef; ref != nil {
-				return []string{field(ref)}
+			ici, ok := obj.(*v1alpha1.ImageClusterInstall)
+			if !ok || ici.Spec.BareMetalHostRef == nil {
+				return nil
 			}
-			return nil
+			return []string{field(ici.Spec.BareMetalHostRef)}
 		}
 	}
 	return b.
