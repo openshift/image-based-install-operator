@@ -1,6 +1,7 @@
 package filelock
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -14,10 +15,10 @@ func lockForDir(dir string) (*flock.Flock, error) {
 	_, err := os.Stat(p)
 	if os.IsNotExist(err) {
 		if err := os.WriteFile(p, []byte{}, 0600); err != nil { //nolint:govet // shadow: err in if scope
-			return nil, err
+			return nil, fmt.Errorf("failed to create lock file %s: %w", p, err)
 		}
 	} else if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to stat lock file %s: %w", p, err)
 	}
 
 	return flock.New(p), nil
@@ -33,7 +34,7 @@ func WithWriteLock(dir string, f func() error) (bool, error, error) {
 	}
 	locked, err := lock.TryLock()
 	if err != nil {
-		return false, err, nil
+		return false, fmt.Errorf("failed to take the write lock on %s: %w", dir, err), nil
 	}
 	if !locked {
 		return false, nil, nil
@@ -53,7 +54,7 @@ func WithReadLock(dir string, f func() error) (bool, error, error) {
 	}
 	locked, err := lock.TryRLock()
 	if err != nil {
-		return false, err, nil
+		return false, fmt.Errorf("failed to take the read lock on %s: %w", dir, err), nil
 	}
 	if !locked {
 		return false, nil, nil

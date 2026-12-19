@@ -141,7 +141,10 @@ func (r *ImageClusterInstallReconciler) Reconcile(ctx context.Context, req ctrl.
 
 	ici := &v1alpha1.ImageClusterInstall{}
 	if err := r.Get(ctx, req.NamespacedName, ici); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if k8sapierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, fmt.Errorf("failed to get ImageClusterInstall %s: %w", req.NamespacedName, err)
 	}
 
 	if res, stop, err := r.handleFinalizer(ctx, log, ici); !res.IsZero() || stop || err != nil {
@@ -346,7 +349,7 @@ func (r *ImageClusterInstallReconciler) validateConfiguration(
 			cond.Reason = v1alpha1.ConfigurationFailedReason
 			cond.Message = fmt.Sprintf("failed to disable automated cleaning mode for BareMetalHost %s/%s", bmh.Namespace, bmh.Name)
 			log.WithError(err).Error(cond.Message)
-			return nil, err
+			return nil, fmt.Errorf("%s: %w", cond.Message, err)
 		}
 	}
 
@@ -370,7 +373,7 @@ func (r *ImageClusterInstallReconciler) validateHost(
 		patch := client.MergeFrom(bmh.DeepCopy())
 		bmh.Spec.ExternallyProvisioned = true
 		if err := r.Patch(ctx, bmh, patch); err != nil {
-			return ctrl.Result{}, err
+			return ctrl.Result{}, fmt.Errorf("failed to set ExternallyProvisioned on BareMetalHost %s/%s: %w", bmh.Namespace, bmh.Name, err)
 		}
 
 	}
@@ -464,7 +467,7 @@ func (r *ImageClusterInstallReconciler) configureHost(
 		if err := r.Status().Patch(ctx, ici, patch); err != nil {
 			cond.Message = "failed to set Status.BareMetalHostRef"
 			log.WithError(err).Error(cond.Message)
-			return continueReconcile, ctrl.Result{}, err
+			return continueReconcile, ctrl.Result{}, fmt.Errorf("%s: %w", cond.Message, err)
 		}
 	}
 
@@ -708,13 +711,16 @@ func (r *ImageClusterInstallReconciler) SetupWithManager(mgr ctrl.Manager) error
 		return err
 	}
 	r.Log.Infof("Setting up controller ImageClusterInstallReconciler with %d concurrent reconciles", r.Options.MaxConcurrentReconciles)
-	return ctrl.NewControllerManagedBy(mgr).
+	if err := ctrl.NewControllerManagedBy(mgr).
 		Named("ImageClusterInstallReconciler").
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles}).
 		For(&v1alpha1.ImageClusterInstall{}).
 		Watches(&bmh_v1alpha1.BareMetalHost{}, handler.EnqueueRequestsFromMapFunc(r.mapBMHToICI)).
 		Watches(&hivev1.ClusterDeployment{}, handler.EnqueueRequestsFromMapFunc(r.mapCDToICI)).
-		Complete(r)
+		Complete(r); err != nil {
+		return fmt.Errorf("failed to set up the ImageClusterInstallReconciler controller: %w", err)
+	}
+	return nil
 }
 
 func (r *ImageClusterInstallReconciler) addIndexforBaremetalHostRef(mgr ctrl.Manager) error {
@@ -725,7 +731,7 @@ func (r *ImageClusterInstallReconciler) addIndexforBaremetalHostRef(mgr ctrl.Man
 		}
 		return []string{ici.Spec.BareMetalHostRef.Name}
 	}); err != nil {
-		return err
+		return fmt.Errorf("failed to index ImageClusterInstalls by .spec.bareMetalHostRef.name: %w", err)
 	}
 	if err := mgr.GetFieldIndexer().IndexField(context.TODO(), &v1alpha1.ImageClusterInstall{}, ".spec.bareMetalHostRef.namespace", func(rawObj client.Object) []string {
 		ici, ok := rawObj.(*v1alpha1.ImageClusterInstall)
@@ -734,7 +740,7 @@ func (r *ImageClusterInstallReconciler) addIndexforBaremetalHostRef(mgr ctrl.Man
 		}
 		return []string{ici.Spec.BareMetalHostRef.Namespace}
 	}); err != nil {
-		return err
+		return fmt.Errorf("failed to index ImageClusterInstalls by .spec.bareMetalHostRef.namespace: %w", err)
 	}
 	return nil
 }
@@ -769,7 +775,7 @@ func (r *ImageClusterInstallReconciler) updateBMHProvisioningState(ctx context.C
 	}
 	setAnnotationIfNotExists(&bmh.ObjectMeta, ibioManagedBMH, "")
 	if err := r.Patch(ctx, bmh, patch); err != nil {
-		return err
+		return fmt.Errorf("failed to patch BareMetalHost %s/%s: %w", bmh.Namespace, bmh.Name, err)
 	}
 
 	return nil
@@ -832,7 +838,7 @@ func (r *ImageClusterInstallReconciler) getCD(ctx context.Context, ici *v1alpha1
 		Name:      ici.Spec.ClusterDeploymentRef.Name,
 	}
 	if err := r.Get(ctx, cdKey, clusterDeployment); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get ClusterDeployment %s: %w", cdKey, err)
 	}
 	return clusterDeployment, nil
 }
@@ -854,12 +860,14 @@ func setBackupLabel(obj client.Object) bool {
 func (r *ImageClusterInstallReconciler) labelConfigMapForBackup(ctx context.Context, key types.NamespacedName) error {
 	cm := &corev1.ConfigMap{}
 	if err := r.Get(ctx, key, cm); err != nil {
-		return err
+		return fmt.Errorf("failed to get ConfigMap %s: %w", key, err)
 	}
 
 	patch := client.MergeFrom(cm.DeepCopy())
 	if setBackupLabel(cm) {
-		return r.Patch(ctx, cm, patch)
+		if err := r.Patch(ctx, cm, patch); err != nil {
+			return fmt.Errorf("failed to patch ConfigMap %s: %w", key, err)
+		}
 	}
 	return nil
 }
@@ -867,12 +875,14 @@ func (r *ImageClusterInstallReconciler) labelConfigMapForBackup(ctx context.Cont
 func (r *ImageClusterInstallReconciler) labelSecretForBackup(ctx context.Context, key types.NamespacedName) error {
 	secret := &corev1.Secret{}
 	if err := r.NoncachedClient.Get(ctx, key, secret); err != nil {
-		return err
+		return fmt.Errorf("failed to get Secret %s: %w", key, err)
 	}
 
 	patch := client.MergeFrom(secret.DeepCopy())
 	if setBackupLabel(secret) {
-		return r.Patch(ctx, secret, patch)
+		if err := r.Patch(ctx, secret, patch); err != nil {
+			return fmt.Errorf("failed to patch Secret %s: %w", key, err)
+		}
 	}
 	return nil
 }
@@ -885,7 +895,9 @@ func (r *ImageClusterInstallReconciler) labelBMHForBackup(ctx context.Context, b
 
 	patch := client.MergeFrom(bmh.DeepCopy())
 	if setBackupLabel(bmh) {
-		return r.Patch(ctx, bmh, patch)
+		if err := r.Patch(ctx, bmh, patch); err != nil {
+			return fmt.Errorf("failed to patch BareMetalHost %s/%s: %w", bmh.Namespace, bmh.Name, err)
+		}
 	}
 	return nil
 }
@@ -898,7 +910,9 @@ func (r *ImageClusterInstallReconciler) labelDataImageForBackup(ctx context.Cont
 
 	patch := client.MergeFrom(dataImage.DeepCopy())
 	if setBackupLabel(dataImage) {
-		return r.Patch(ctx, dataImage, patch)
+		if err := r.Patch(ctx, dataImage, patch); err != nil {
+			return fmt.Errorf("failed to patch DataImage %s/%s: %w", dataImage.Namespace, dataImage.Name, err)
+		}
 	}
 	return nil
 }
@@ -1006,7 +1020,7 @@ func (r *ImageClusterInstallReconciler) configDirs(ici *v1alpha1.ImageClusterIns
 	lockDir := filepath.Join(r.Options.DataDir, "namespaces", ici.Namespace, string(ici.ObjectMeta.UID))
 	filesDir := filepath.Join(lockDir, FilesDir)
 	if err := os.MkdirAll(filesDir, 0700); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("failed to create directory %s: %w", filesDir, err)
 	}
 
 	return lockDir, filesDir, nil
@@ -1036,7 +1050,7 @@ func (r *ImageClusterInstallReconciler) writeInputData(
 
 		os.RemoveAll(isoWorkDir)
 		if err = os.MkdirAll(isoWorkDir, 0700); err != nil {
-			return err
+			return fmt.Errorf("failed to create directory %s: %w", isoWorkDir, err)
 		}
 
 		psData, err := r.getValidPullSecret(ctx, cd.Spec.PullSecretRef, cd.Namespace)
@@ -1112,7 +1126,7 @@ func (r *ImageClusterInstallReconciler) generateExtraManifests(
 
 	extraManifestsPath := filepath.Join(clusterConfigPath, extraManifestsDir)
 	if err := os.MkdirAll(extraManifestsPath, 0700); err != nil {
-		return err
+		return fmt.Errorf("failed to create directory %s: %w", extraManifestsPath, err)
 	}
 
 	if err := r.writeInvokerCM(filepath.Join(extraManifestsPath, invokerCMFileName)); err != nil {
@@ -1220,7 +1234,10 @@ func (r *ImageClusterInstallReconciler) writeImageBaseConfig(ctx context.Context
 	if err != nil {
 		return err
 	}
-	return installer.WriteImageBaseConfig(ctx, ici, releaseRegistry, nmstate, file)
+	if err := installer.WriteImageBaseConfig(ctx, ici, releaseRegistry, nmstate, file); err != nil {
+		return fmt.Errorf("failed to generate %s: %w", file, err)
+	}
+	return nil
 }
 
 func (r *ImageClusterInstallReconciler) getCABundle(ctx context.Context, ref *corev1.LocalObjectReference, ns string) (string, error) {
@@ -1301,7 +1318,10 @@ func (r *ImageClusterInstallReconciler) setClusterInstallMetadata(
 		},
 	}
 
-	return r.Patch(ctx, ici, patch)
+	if err := r.Patch(ctx, ici, patch); err != nil {
+		return fmt.Errorf("failed to patch ImageClusterInstall %s/%s: %w", ici.Namespace, ici.Name, err)
+	}
+	return nil
 }
 
 // Implementation from openshift-installer here: https://github.com/openshift/installer/blob/67c114a4b82ed509dc292fa81d63030c8b4118ee/pkg/asset/installconfig/clusterid.go#L60-L79
@@ -1390,7 +1410,10 @@ func (r *ImageClusterInstallReconciler) handleFinalizer(ctx context.Context, log
 		patch := client.MergeFrom(ici.DeepCopy())
 		if controllerutil.AddFinalizer(ici, clusterInstallFinalizerName) {
 			// update and requeue if the finalizer was added
-			return ctrl.Result{Requeue: true}, true, r.Patch(ctx, ici, patch)
+			if err := r.Patch(ctx, ici, patch); err != nil {
+				return ctrl.Result{Requeue: true}, true, fmt.Errorf("failed to add the finalizer: %w", err)
+			}
+			return ctrl.Result{Requeue: true}, true, nil
 		}
 		return ctrl.Result{}, false, nil
 	}
@@ -1399,7 +1422,9 @@ func (r *ImageClusterInstallReconciler) handleFinalizer(ctx context.Context, log
 		log.Info("removing image cluster install finalizer")
 		patch := client.MergeFrom(ici.DeepCopy())
 		if controllerutil.RemoveFinalizer(ici, clusterInstallFinalizerName) {
-			return r.Patch(ctx, ici, patch)
+			if err := r.Patch(ctx, ici, patch); err != nil {
+				return fmt.Errorf("failed to remove the finalizer: %w", err)
+			}
 		}
 		return nil
 	}
@@ -1418,7 +1443,7 @@ func (r *ImageClusterInstallReconciler) handleFinalizer(ctx context.Context, log
 			return ctrl.Result{}, true, fmt.Errorf("failed to acquire file lock: %w", lockErr)
 		}
 		if funcErr != nil {
-			return ctrl.Result{}, true, fmt.Errorf("failed to write input data: %w", funcErr)
+			return ctrl.Result{}, true, fmt.Errorf("failed to remove %s: %w", lockDir, funcErr)
 		}
 		if !locked {
 			log.Info("requeueing due to lock contention")
@@ -1495,7 +1520,7 @@ func (r *ImageClusterInstallReconciler) writeIBIOStartTimeCM(filePath string) er
 func ipInCidr(ipAddr, cidr string) (bool, error) {
 	_, ipNet, err := net.ParseCIDR(cidr)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("failed to parse CIDR %q: %w", cidr, err)
 	}
 	ip := net.ParseIP(ipAddr)
 	if ip == nil {
@@ -1537,5 +1562,8 @@ func (r *ImageClusterInstallReconciler) ensureRestoreStatusAnnotation(ctx contex
 	if !setAnnotationIfNotExists(&ici.ObjectMeta, restoreStatusAnnotation, restoreStatusAnnotationValue) {
 		return nil
 	}
-	return r.Patch(ctx, ici, patch)
+	if err := r.Patch(ctx, ici, patch); err != nil {
+		return fmt.Errorf("failed to patch annotations of ImageClusterInstall %s/%s: %w", ici.Namespace, ici.Name, err)
+	}
+	return nil
 }

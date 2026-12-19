@@ -49,7 +49,10 @@ func (i *installer) CreateInstallationIso(ctx context.Context, log logrus.FieldL
 		&configimage.ClusterConfiguration{},
 	}
 	fetcher := assetStore.NewAssetsFetcher(workDir)
-	return fetcher.FetchAndPersist(ctx, assets)
+	if err := fetcher.FetchAndPersist(ctx, assets); err != nil {
+		return fmt.Errorf("failed to generate the installation ISO assets in %s: %w", workDir, err)
+	}
+	return nil
 }
 
 func WriteImageBaseConfig(_ context.Context,

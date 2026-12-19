@@ -72,7 +72,7 @@ func (r *ImageClusterInstallReconciler) configImageURL(ctx context.Context, ici 
 
 	imageURL, err := url.JoinPath(r.BaseURL, "images", ici.Namespace, string(ici.UID), token+".iso")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("failed to build the image URL from base URL %q: %w", r.BaseURL, err)
 	}
 
 	// The old image may already be attached. The baremetal-operator only looks at the URL when it
