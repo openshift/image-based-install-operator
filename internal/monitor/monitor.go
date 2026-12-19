@@ -41,7 +41,7 @@ type GetInstallStatusFunc func(ctx context.Context, log logrus.FieldLogger, c cl
 func getIBIOStartTime(ctx context.Context, c client.Client) (metav1.Time, error) {
 	cm := &corev1.ConfigMap{}
 	if err := c.Get(ctx, types.NamespacedName{Name: IBIOStartTimeCM, Namespace: OcpConfigNamespace}, cm); err != nil {
-		return metav1.Time{}, err
+		return metav1.Time{}, err //nolint:wrapcheck // the only caller adds the context and puts the text in the status condition
 	}
 
 	return cm.CreationTimestamp, nil
@@ -79,7 +79,7 @@ func GetClusterInstallStatus(ctx context.Context, log logrus.FieldLogger, c clie
 func clusterVersionStatus(ctx context.Context, log logrus.FieldLogger, c client.Client, reconfigurationStartTime metav1.Time) (bool, string, error) {
 	cv := &configv1.ClusterVersion{}
 	if err := c.Get(ctx, types.NamespacedName{Name: "version"}, cv); err != nil {
-		return false, "", err
+		return false, "", err //nolint:wrapcheck // the only caller adds the context and puts the text in the status condition
 	}
 
 	for _, cond := range cv.Status.Conditions {
@@ -119,7 +119,7 @@ func didCVOStarted(log logrus.FieldLogger, cvo *configv1.ClusterVersion, reconfi
 func nodesStatus(ctx context.Context, log logrus.FieldLogger, c client.Client) (bool, string, error) {
 	nodes := &corev1.NodeList{}
 	if err := c.List(ctx, nodes); err != nil {
-		return false, "", err
+		return false, "", err //nolint:wrapcheck // the only caller adds the context and puts the text in the status condition
 	}
 	if len(nodes.Items) == 0 {
 		message := "No nodes found"

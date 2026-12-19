@@ -13,6 +13,13 @@ import (
 	"github.com/openshift/image-based-install-operator/api/v1alpha1"
 )
 
+func patchStatus(ctx context.Context, c client.StatusClient, ici *v1alpha1.ImageClusterInstall, patch client.Patch) error {
+	if err := c.Status().Patch(ctx, ici, patch); err != nil {
+		return fmt.Errorf("failed to patch status of ImageClusterInstall %s/%s: %w", ici.Namespace, ici.Name, err)
+	}
+	return nil
+}
+
 func findCondition(conditions []hivev1.ClusterInstallCondition, condType hivev1.ClusterInstallConditionType) *hivev1.ClusterInstallCondition {
 	for i := range conditions {
 		if conditions[i].Type == condType {
@@ -97,7 +104,7 @@ func (r *ImageClusterInstallReconciler) initializeConditions(ctx context.Context
 	}
 
 	r.Log.Info("Initializing conditions")
-	return r.Status().Patch(ctx, ici, patch)
+	return patchStatus(ctx, r, ici, patch)
 }
 
 func (r *ImageClusterInstallReconciler) setRequirementsMetCondition(ctx context.Context, ici *v1alpha1.ImageClusterInstall,
@@ -154,7 +161,7 @@ func (r *ImageClusterInstallMonitor) setClusterInstallingConditions(ctx context.
 	}
 
 	r.Log.Info("Setting cluster install conditions")
-	return r.Status().Patch(ctx, ici, patch)
+	return patchStatus(ctx, r, ici, patch)
 }
 
 func (r *ImageClusterInstallMonitor) setClusterTimeoutConditions(ctx context.Context, ici *v1alpha1.ImageClusterInstall, timeout string) error {
@@ -184,7 +191,7 @@ func (r *ImageClusterInstallMonitor) setClusterTimeoutConditions(ctx context.Con
 	}
 
 	r.Log.Info("Setting cluster timeout conditions")
-	return r.Status().Patch(ctx, ici, patch)
+	return patchStatus(ctx, r, ici, patch)
 }
 
 func (r *ImageClusterInstallMonitor) setClusterInstalledConditions(ctx context.Context, ici *v1alpha1.ImageClusterInstall) error {
@@ -214,5 +221,5 @@ func (r *ImageClusterInstallMonitor) setClusterInstalledConditions(ctx context.C
 
 	r.Log.Info("Setting cluster installed conditions")
 
-	return r.Status().Patch(ctx, ici, patch)
+	return patchStatus(ctx, r, ici, patch)
 }

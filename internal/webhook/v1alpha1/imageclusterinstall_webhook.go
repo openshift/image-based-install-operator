@@ -36,10 +36,13 @@ import (
 
 // SetupImageClusterInstallWebhookWithManager registers the ImageClusterInstall validating webhook.
 func SetupImageClusterInstallWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).
+	if err := ctrl.NewWebhookManagedBy(mgr).
 		For(&apiv1alpha1.ImageClusterInstall{}).
 		WithValidator(&ImageClusterInstallValidator{Client: mgr.GetClient()}).
-		Complete()
+		Complete(); err != nil {
+		return fmt.Errorf("failed to set up the ImageClusterInstall webhook: %w", err)
+	}
+	return nil
 }
 
 // ImageClusterInstallValidator runs the spec validation and checks that the requesting user

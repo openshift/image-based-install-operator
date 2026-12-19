@@ -23,6 +23,7 @@ linters:
     - forcetypeassert
     - nilerr
     - nilnesserr
+    - wrapcheck
     # likely bugs
     - asasalint
     - asciicheck
@@ -153,6 +154,13 @@ linters:
         - G401
         - G402
         - G501
+    wrapcheck:
+      # NewAggregate joins errors created in this repo, like errors.Join.
+      extra-ignore-sigs:
+        - .NewAggregate(
+      # The webhook returns the API type's validation errors to the user as they are.
+      ignore-package-globs:
+        - github.com/openshift/image-based-install-operator/api/*
     staticcheck:
       checks:
         - "all"
@@ -185,6 +193,7 @@ linters:
       text: 'var-naming: .* imageUrl should be imageURL'
     - linters:
         - unparam
+        - wrapcheck
       path: _test\.go
     # parseImagePath only accepts DNS-1123 labels as path segments, which taint analysis cannot see.
     - linters:

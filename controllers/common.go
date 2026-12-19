@@ -40,7 +40,7 @@ func getDataImage(ctx context.Context, c client.Client, namespace, name string) 
 	dataImage := &bmh_v1alpha1.DataImage{}
 	key := types.NamespacedName{Name: name, Namespace: namespace}
 	if err := c.Get(ctx, key, dataImage); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get DataImage %s/%s: %w", namespace, name, err)
 	}
 	return dataImage, nil
 }
@@ -82,7 +82,7 @@ func deleteDataImage(ctx context.Context, c client.Client, log logrus.FieldLogge
 	log.Infof("Deleting DataImage %s/%s, deletion may take some time since a BMH restart is required", dataImageRef.Namespace, dataImageRef.Name)
 	// Delete only the DataImage checked above, not one that replaced it since.
 	if err := c.Delete(ctx, dataImage, client.Preconditions{UID: &dataImage.UID}); err != nil {
-		return dataImage, err
+		return dataImage, fmt.Errorf("delete request failed: %w", err)
 	}
 	return dataImage, nil
 }
@@ -117,7 +117,9 @@ func attachAndRebootBMH(ctx context.Context, c client.Client, log logrus.FieldLo
 		dirty = true
 	}
 	if dirty {
-		return c.Patch(ctx, bmh, patch)
+		if err := c.Patch(ctx, bmh, patch); err != nil {
+			return fmt.Errorf("failed to patch annotations of BareMetalHost %s/%s: %w", bmh.Namespace, bmh.Name, err)
+		}
 	}
 	return nil
 }
@@ -129,7 +131,7 @@ func getBMH(ctx context.Context, c client.Client, bmhRef *v1alpha1.BareMetalHost
 		Namespace: bmhRef.Namespace,
 	}
 	if err := c.Get(ctx, key, bmh); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get BareMetalHost %s/%s: %w", bmhRef.Namespace, bmhRef.Name, err)
 	}
 
 	return bmh, nil
@@ -183,7 +185,7 @@ func handlePostCleanup(ctx context.Context, c client.Client, log logrus.FieldLog
 	// so re-check whether the DataImage still exists (e.g. finalizer pending).
 	dataImage, err := getDataImage(ctx, c, bmhRef.Namespace, bmhRef.Name)
 	if err != nil && !k8sapierrors.IsNotFound(err) {
-		return ctrl.Result{}, fmt.Errorf("failed to get DataImage %s/%s: %w", bmhRef.Namespace, bmhRef.Name, err)
+		return ctrl.Result{}, err
 	}
 	if dataImage != nil && dataImageOwnedBy(dataImage, ici) {
 		log.Infof("Waiting for DataImage %s/%s to be deleted after install completion", bmhRef.Namespace, bmhRef.Name)

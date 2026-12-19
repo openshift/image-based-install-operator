@@ -28,6 +28,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -68,7 +69,10 @@ func (r *ImageClusterInstallMonitor) Reconcile(ctx context.Context, req ctrl.Req
 
 	ici := &v1alpha1.ImageClusterInstall{}
 	if err := r.Get(ctx, req.NamespacedName, ici); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if k8sapierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, fmt.Errorf("failed to get ImageClusterInstall %s: %w", req.NamespacedName, err)
 	}
 
 	// Nothing to do if the installation process hasn't started
@@ -175,7 +179,7 @@ func (r *ImageClusterInstallMonitor) checkClusterStatus(ctx context.Context,
 	if setAnnotationIfNotExists(&bmh.ObjectMeta, detachedAnnotation, detachedAnnotationValue) {
 		log.Infof("Adding detached annotation to BareMetalHost (%s/%s)", bmh.Name, bmh.Namespace)
 		if err := r.Patch(ctx, bmh, patch); err != nil {
-			return ctrl.Result{}, err
+			return ctrl.Result{}, fmt.Errorf("failed to add the detached annotation to BareMetalHost %s/%s: %w", bmh.Namespace, bmh.Name, err)
 		}
 	}
 
@@ -251,10 +255,13 @@ func (r *ImageClusterInstallMonitor) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	r.Log.Infof("Setting up controller ImageClusterInstallMonitor with %d concurrent reconciles", r.Options.MaxConcurrentReconciles)
 
-	return ctrl.NewControllerManagedBy(mgr).
+	if err := ctrl.NewControllerManagedBy(mgr).
 		Named("ImageClusterInstallMonitor").
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles}).
 		For(&v1alpha1.ImageClusterInstall{}).
 		WithEventFilter(bootTimeInitialized).
-		Complete(r)
+		Complete(r); err != nil {
+		return fmt.Errorf("failed to set up the ImageClusterInstallMonitor controller: %w", err)
+	}
+	return nil
 }

@@ -181,7 +181,7 @@ func (r *Credentials) createOrUpdateClusterCredentialSecret(ctx context.Context,
 	deploymentGVK, err := apiutil.GVKForObject(cd, r.Scheme)
 	if err != nil {
 		log.WithError(err).Errorf("error getting GVK for clusterdeployment")
-		return err
+		return fmt.Errorf("failed to get the GVK of ClusterDeployment %s/%s: %w", cd.Namespace, cd.Name, err)
 	}
 
 	mutateFn := func() error {
