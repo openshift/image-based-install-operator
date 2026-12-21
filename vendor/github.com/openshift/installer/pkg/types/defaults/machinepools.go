@@ -1,18 +1,21 @@
 package defaults
 
 import (
+	"net"
+
+	"github.com/openshift/api/features"
 	"github.com/openshift/installer/pkg/types"
 	"github.com/openshift/installer/pkg/types/aws"
 	awsdefaults "github.com/openshift/installer/pkg/types/aws/defaults"
 	"github.com/openshift/installer/pkg/types/azure"
 	azuredefaults "github.com/openshift/installer/pkg/types/azure/defaults"
+	"github.com/openshift/installer/pkg/types/featuregates"
 	"github.com/openshift/installer/pkg/types/gcp"
 	gcpdefaults "github.com/openshift/installer/pkg/types/gcp/defaults"
-	"github.com/openshift/installer/pkg/version"
 )
 
 // SetMachinePoolDefaults sets the defaults for the machine pool.
-func SetMachinePoolDefaults(p *types.MachinePool, platform *types.Platform) {
+func SetMachinePoolDefaults(p *types.MachinePool, platform *types.Platform, fgates featuregates.FeatureGate) {
 	defaultReplicaCount := int64(3)
 	if p.Name == types.MachinePoolEdgeRoleName || p.Name == types.MachinePoolArbiterRoleName {
 		defaultReplicaCount = 0
@@ -24,11 +27,27 @@ func SetMachinePoolDefaults(p *types.MachinePool, platform *types.Platform) {
 		p.Hyperthreading = types.HyperthreadingEnabled
 	}
 	if p.Architecture == "" {
-		p.Architecture = version.DefaultArch()
+		p.Architecture = types.DefaultArch()
+	}
+
+	if p.Fencing != nil {
+		for _, credential := range p.Fencing.Credentials {
+			if credential.MACAddress != "" {
+				if parsed, err := net.ParseMAC(credential.MACAddress); err == nil {
+					credential.MACAddress = parsed.String()
+				}
+			}
+		}
 	}
 
 	switch platform.Name() {
 	case aws.Name:
+		if p.Management == "" {
+			if (p.Name == types.MachinePoolComputeRoleName || p.Name == types.MachinePoolEdgeRoleName) &&
+				fgates.Enabled(features.FeatureGateClusterAPIMachineManagementAWS) {
+				p.Management = types.ClusterAPI
+			}
+		}
 		if p.Platform.AWS == nil && platform.AWS.DefaultMachinePlatform != nil {
 			p.Platform.AWS = &aws.MachinePool{}
 		}
@@ -39,7 +58,12 @@ func SetMachinePoolDefaults(p *types.MachinePool, platform *types.Platform) {
 			p.Platform.Azure = &azure.MachinePool{}
 		}
 		azuredefaults.Apply(platform.Azure.DefaultMachinePlatform, p.Platform.Azure)
+		azuredefaults.SetMachinePoolDefaults(p.Platform.Azure)
 	case gcp.Name:
+		if p.Platform.GCP == nil && platform.GCP.DefaultMachinePlatform != nil {
+			p.Platform.GCP = &gcp.MachinePool{}
+		}
+		gcpdefaults.Apply(platform.GCP.DefaultMachinePlatform, p.Platform.GCP)
 		gcpdefaults.SetMachinePoolDefaults(platform, p.Platform.GCP)
 	default:
 	}
@@ -57,7 +81,7 @@ func hasEdgePoolConfig(pools []types.MachinePool) bool {
 }
 
 // CreateEdgeMachinePoolDefaults create the edge compute pool when it is not already defined.
-func CreateEdgeMachinePoolDefaults(pools []types.MachinePool, platform *types.Platform, replicas int64) *types.MachinePool {
+func CreateEdgeMachinePoolDefaults(pools []types.MachinePool, platform *types.Platform, replicas int64, fgates featuregates.FeatureGate) *types.MachinePool {
 	if hasEdgePoolConfig(pools) {
 		return nil
 	}
@@ -65,6 +89,6 @@ func CreateEdgeMachinePoolDefaults(pools []types.MachinePool, platform *types.Pl
 		Name:     types.MachinePoolEdgeRoleName,
 		Replicas: &replicas,
 	}
-	SetMachinePoolDefaults(pool, platform)
+	SetMachinePoolDefaults(pool, platform, fgates)
 	return pool
 }

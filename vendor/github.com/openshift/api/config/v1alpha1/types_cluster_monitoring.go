@@ -481,6 +481,23 @@ type NodeExporterCollectorConfig struct {
 	// Enable when you need visibility into kernel memory zone allocation and pressure.
 	// +optional
 	Zoneinfo NodeExporterCollectorZoneinfoConfig `json:"zoneinfo,omitzero"`
+	// nvmExpressSubsystem configures the nvmesubsystem collector, which
+	// collects statistics about NVM Express (NVMe) subsystem devices.
+	// nvmExpressSubsystem is optional.
+	// When omitted, this means no opinion and the platform is left to choose a reasonable default,
+	// which is subject to change over time. The current default is enabled.
+	// +optional
+	NVMExpressSubsystem NodeExporterCollectorNVMExpressSubsystemConfig `json:"nvmExpressSubsystem,omitzero"`
+	// interrupts configures the interrupts collector, which exposes interrupt counts
+	// from /proc/interrupts.
+	// interrupts is optional.
+	// When omitted, this means no opinion and the platform is left to choose a reasonable default,
+	// which is subject to change over time. The current default is disabled.
+	// The interrupts collector can produce a large number of metrics depending on the hardware
+	// and interrupt sources present. When enabled, the collect field with at least one include
+	// pattern is required to explicitly select which interrupt lines are collected.
+	// +optional
+	Interrupts NodeExporterCollectorInterruptsConfig `json:"interrupts,omitempty,omitzero"`
 }
 
 // NodeExporterCollectorCpufreqConfig provides configuration for the cpufreq collector
@@ -541,7 +558,7 @@ type NodeExporterCollectorNetDevConfig struct {
 // such as network speed, MTU, and carrier status.
 // It is enabled by default.
 // When collectionPolicy is DoNotCollect, the collect field must not be set.
-// +kubebuilder:validation:XValidation:rule="has(self.collectionPolicy) && self.collectionPolicy == 'Collect' ? true : !has(self.collect)",message="collect is forbidden when collectionPolicy is not Collect"
+// +kubebuilder:validation:XValidation:rule="has(self.collectionPolicy) && self.collectionPolicy == 'Collect' ? true : !has(self.collect)",message="collect may be set when collectionPolicy is Collect, and forbidden otherwise"
 // +union
 type NodeExporterCollectorNetClassConfig struct {
 	// collectionPolicy declares whether the netclass collector collects metrics.
@@ -642,7 +659,7 @@ type NodeExporterCollectorProcessesConfig struct {
 // cardinality. If you enable this collector, closely monitor the prometheus-k8s deployment
 // for excessive memory usage.
 // When collectionPolicy is DoNotCollect, the collect field must not be set.
-// +kubebuilder:validation:XValidation:rule="has(self.collectionPolicy) && self.collectionPolicy == 'Collect' ? true : !has(self.collect)",message="collect is forbidden when collectionPolicy is not Collect"
+// +kubebuilder:validation:XValidation:rule="has(self.collectionPolicy) && self.collectionPolicy == 'Collect' ? true : !has(self.collect)",message="collect may be set when collectionPolicy is Collect, and forbidden otherwise"
 // +union
 type NodeExporterCollectorSystemdConfig struct {
 	// collectionPolicy declares whether the systemd collector collects metrics.
@@ -731,6 +748,83 @@ type NodeExporterCollectorZoneinfoConfig struct {
 	// +required
 	CollectionPolicy NodeExporterCollectorCollectionPolicy `json:"collectionPolicy,omitempty"`
 }
+
+// NodeExporterCollectorNVMExpressSubsystemConfig provides configuration for
+// the nvmesubsystem collector of the node-exporter agent. The nvmesubsystem
+// collector collects statistics about NVM Express (NVMe) subsystem devices.
+// It is enabled by default.
+type NodeExporterCollectorNVMExpressSubsystemConfig struct {
+	// collectionPolicy declares whether the nvmesubsystem collector collects metrics.
+	// This field is required.
+	// Valid values are "Collect" and "DoNotCollect".
+	// When set to "Collect", the nvmesubsystem collector is active and NVMe subsystem statistics are collected.
+	// When set to "DoNotCollect", the nvmesubsystem collector is inactive and the corresponding metrics become unavailable.
+	// +required
+	CollectionPolicy NodeExporterCollectorCollectionPolicy `json:"collectionPolicy,omitempty"`
+}
+
+// NodeExporterCollectorInterruptsConfig provides configuration for the interrupts collector
+// of the node-exporter agent. The interrupts collector exposes interrupt counts
+// from /proc/interrupts.
+// It is disabled by default.
+// The interrupts collector can produce a large number of metrics depending on the hardware
+// and interrupt sources present. When enabled, the collect field with at least one include
+// pattern is required to explicitly select which interrupt lines are collected.
+// When collectionPolicy is Collect, the collect field must be set with at least one include pattern.
+// When collectionPolicy is DoNotCollect, the collect field must not be set.
+// +kubebuilder:validation:XValidation:rule="has(self.collectionPolicy) && self.collectionPolicy == 'Collect' ? has(self.collect) : !has(self.collect)",message="collect is required when collectionPolicy is Collect, and forbidden otherwise"
+// +union
+type NodeExporterCollectorInterruptsConfig struct {
+	// collectionPolicy declares whether the interrupts collector collects metrics.
+	// This field is required.
+	// Valid values are "Collect" and "DoNotCollect".
+	// When set to "Collect", the interrupts collector is active and the collect field must be set
+	// with at least one include pattern to select which interrupt lines are collected.
+	// When set to "DoNotCollect", the interrupts collector is inactive and the collect field must not be set.
+	// +unionDiscriminator
+	// +required
+	CollectionPolicy NodeExporterCollectorCollectionPolicy `json:"collectionPolicy,omitempty"`
+	// collect contains configuration options that apply only when the interrupts collector is actively collecting metrics
+	// (i.e. when collectionPolicy is Collect).
+	// collect is required when collectionPolicy is Collect and must contain at least one include pattern
+	// to explicitly select which interrupt lines are collected.
+	// collect must not be set when collectionPolicy is DoNotCollect.
+	// When set, at least one field must be specified within collect.
+	// +unionMember
+	// +optional
+	Collect NodeExporterCollectorInterruptsCollectConfig `json:"collect,omitzero,omitempty"`
+}
+
+// NodeExporterCollectorInterruptsCollectConfig holds configuration options for the interrupts collector
+// when it is actively collecting metrics. At least one field must be specified.
+// +kubebuilder:validation:MinProperties=1
+type NodeExporterCollectorInterruptsCollectConfig struct {
+	// include is a list of regular expression patterns that select which interrupt lines to collect.
+	// This field is required.
+	// Each line in /proc/interrupts is matched against the same string node-exporter uses:
+	// the IRQ name, info, and devices fields joined with ";", for example "LOC;77;IO-APIC 2-edge ...".
+	// Patterns are combined with OR into a single expression anchored on both ends,
+	// so each pattern must match the entire string (use ".*" where needed).
+	// Each entry must be at least 1 character, at most 1024 characters, and only contain printable ASCII characters.
+	// Maximum length for this list is 50.
+	// Minimum length for this list is 1.
+	// Entries in this list must be unique.
+	// +kubebuilder:validation:MaxItems=50
+	// +kubebuilder:validation:MinItems=1
+	// +listType=set
+	// +required
+	Include []NodeExporterInterruptsIncludePattern `json:"include,omitempty"`
+}
+
+// NodeExporterInterruptsIncludePattern is a string that is interpreted as a Go regular expression
+// pattern by the controller to match interrupt line names.
+// Invalid regular expressions will cause a controller-level error at runtime.
+// Must be at least 1 character and at most 1024 characters.
+// Must contain only printable ASCII characters (no control characters).
+// +kubebuilder:validation:MinLength=1
+// +kubebuilder:validation:MaxLength=1024
+// +kubebuilder:validation:XValidation:rule="self.matches('^[\\\\x20-\\\\x7E]+$')",message="must contain only printable ASCII characters (no control characters)"
+type NodeExporterInterruptsIncludePattern string
 
 // MonitoringPluginConfig provides configuration options for the monitoring plugin
 // that runs as a dynamic plugin of the OpenShift web console.
@@ -1572,7 +1666,7 @@ type Label struct {
 type RemoteWriteSpec struct {
 	// url is the URL of the remote write endpoint.
 	// Must be a valid URL with http or https scheme and a non-empty hostname.
-	// Query parameters, fragments, and user information (e.g. user:password@host) are not allowed.
+	// Query parameters are allowed. Fragments and user information (e.g. user:password@host) are not allowed.
 	// Empty string is invalid. Must be between 1 and 2048 characters in length.
 	// +required
 	// +kubebuilder:validation:MaxLength=2048
@@ -1580,9 +1674,8 @@ type RemoteWriteSpec struct {
 	// +kubebuilder:validation:XValidation:rule="isURL(self)",message="must be a valid URL"
 	// +kubebuilder:validation:XValidation:rule="!isURL(self) || url(self).getScheme() == 'http' || url(self).getScheme() == 'https'",message="must use http or https scheme"
 	// +kubebuilder:validation:XValidation:rule="!isURL(self) || size(url(self).getHostname()) > 0",message="must have a non-empty hostname"
-	// +kubebuilder:validation:XValidation:rule="!isURL(self) || url(self).getQuery().size() == 0",message="query parameters are not allowed"
 	// +kubebuilder:validation:XValidation:rule="!self.matches('.*#.*')",message="fragments are not allowed"
-	// +kubebuilder:validation:XValidation:rule="!self.matches('.*@.*')",message="user information (e.g. user:password@host) is not allowed"
+	// +kubebuilder:validation:XValidation:rule="!self.matches('^[^:]+://[^/?#]*@')",message="user information (e.g. user:password@host) is not allowed"
 	URL string `json:"url,omitempty"`
 	// name is a required identifier for this remote write configuration (name is the list key for the remoteWrite list).
 	// This name is used in metrics and logging to differentiate remote write queues.
@@ -2032,7 +2125,10 @@ type RelabelConfig struct {
 	// When omitted, the rule operates without extracting source labels (useful for actions like labelmap).
 	// Minimum of 1 and maximum of 10 source labels can be specified, each between 1 and 128 characters.
 	// Each entry must be unique.
-	// Label names beginning with "__" (two underscores) are reserved for internal Prometheus use and are not allowed.
+	// Labels beginning with "__" (two underscores) are Prometheus internal/meta labels
+	// (e.g., __name__, __address__) and are valid in sourceLabels because relabeling reads
+	// from them before they are stripped. Using __name__ in sourceLabels is the standard way
+	// to filter metrics by name in writeRelabelConfigs.
 	// Label names SHOULD start with a letter (a-z, A-Z) or underscore (_), followed by zero or more letters, digits (0-9), or underscores for best compatibility.
 	// While Prometheus supports UTF-8 characters in label names (since v3.0.0), using the recommended character set
 	// ensures better compatibility with the wider ecosystem (tooling, third-party instrumentation, etc.).
@@ -2041,7 +2137,6 @@ type RelabelConfig struct {
 	// +kubebuilder:validation:MaxItems=10
 	// +kubebuilder:validation:items:MinLength=1
 	// +kubebuilder:validation:items:MaxLength=128
-	// +kubebuilder:validation:items:XValidation:rule="!self.startsWith('__')",message="label names beginning with '__' (two underscores) are reserved for internal Prometheus use and are not allowed"
 	// +listType=set
 	SourceLabels []string `json:"sourceLabels,omitempty"`
 

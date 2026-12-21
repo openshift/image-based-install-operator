@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	dockerref "github.com/containers/image/v5/docker/reference"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
+	dockerref "go.podman.io/image/v5/docker/reference"
 	"golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -22,6 +22,7 @@ import (
 	utilsnet "k8s.io/utils/net"
 
 	configv1 "github.com/openshift/api/config/v1"
+	features "github.com/openshift/api/features"
 	operv1 "github.com/openshift/api/operator/v1"
 	"github.com/openshift/installer/pkg/hostcrypt"
 	"github.com/openshift/installer/pkg/ipnet"
@@ -47,6 +48,7 @@ import (
 	openstackvalidation "github.com/openshift/installer/pkg/types/openstack/validation"
 	"github.com/openshift/installer/pkg/types/ovirt"
 	ovirtvalidation "github.com/openshift/installer/pkg/types/ovirt/validation"
+	pkivalidation "github.com/openshift/installer/pkg/types/pki"
 	"github.com/openshift/installer/pkg/types/powervc"
 	powervcvalidation "github.com/openshift/installer/pkg/types/powervc/validation"
 	"github.com/openshift/installer/pkg/types/powervs"
@@ -133,7 +135,7 @@ func ValidateInstallConfig(c *types.InstallConfig, usingAgentMethod bool) field.
 	}
 	if c.Networking != nil {
 		allErrs = append(allErrs, validateNetworking(c.Networking, field.NewPath("networking"))...)
-		allErrs = append(allErrs, validateNetworkingIPVersion(c.Networking, &c.Platform)...)
+		allErrs = append(allErrs, validateNetworkingIPVersion(c)...)
 		allErrs = append(allErrs, validateNetworkingClusterNetworkMTU(c, field.NewPath("networking", "clusterNetworkMTU"))...)
 		allErrs = append(allErrs, validateVIPsForPlatform(c.Networking, &c.Platform, usingAgentMethod, field.NewPath("platform"))...)
 		allErrs = append(allErrs, validateOVNKubernetesConfig(c.Networking, field.NewPath("networking"))...)
@@ -145,6 +147,15 @@ func ValidateInstallConfig(c *types.InstallConfig, usingAgentMethod bool) field.
 		allErrs = append(allErrs, validateControlPlane(c, field.NewPath("controlPlane"))...)
 	} else {
 		allErrs = append(allErrs, field.Required(field.NewPath("controlPlane"), "controlPlane is required"))
+	}
+
+	if c.BootstrapInPlace != nil && c.ControlPlane.Replicas != nil &&
+		*c.ControlPlane.Replicas == 1 && c.Platform.Name() == baremetal.Name {
+		allErrs = append(allErrs, field.Invalid(
+			field.NewPath("bootstrapInPlace"),
+			"",
+			"Single Node OpenShift is not supported on the baremetal platform",
+		))
 	}
 
 	if c.Arbiter != nil {
@@ -180,6 +191,28 @@ func ValidateInstallConfig(c *types.InstallConfig, usingAgentMethod bool) field.
 		logrus.Warningln("imageContentSources is deprecated, please use ImageDigestSources")
 	}
 	allErrs = append(allErrs, validateCloudCredentialsMode(c.CredentialsMode, field.NewPath("credentialsMode"), c.Platform)...)
+	featureSetErrs := ValidateFeatureSet(c)
+	if len(featureSetErrs) == 0 {
+		// The ClusterVersion CRD is published per feature set, not per feature
+		// gate, and the CustomNoUpgrade variant carries every feature gated
+		// validation whichever gates the cluster actually enables. Mirror that
+		// here, otherwise a CustomNoUpgrade install config passes validation and
+		// then fails when the bootstrap ClusterVersion is created.
+		customNoUpgrade := c.FeatureSet == configv1.CustomNoUpgrade
+		machineAPIRuleApplies := customNoUpgrade || c.Enabled(features.FeatureGateClusterAPIOperator)
+		clusterAPIRuleApplies := customNoUpgrade ||
+			(c.Enabled(features.FeatureGateClusterAPIOperator) && c.Enabled(features.FeatureGateCRDCompatibilityRequirementOperator))
+
+		enabledCaps := c.GetEnabledCapabilities()
+		if machineAPIRuleApplies && enabledCaps.Has(configv1.ClusterVersionCapabilityMachineAPI) && !enabledCaps.Has(configv1.ClusterVersionCapabilityClusterAPI) {
+			allErrs = append(allErrs, field.Invalid(field.NewPath("capabilities"), c.Capabilities,
+				"the MachineAPI capability requires the ClusterAPI capability: add ClusterAPI to capabilities.additionalEnabledCapabilities"))
+		}
+		if clusterAPIRuleApplies && enabledCaps.Has(configv1.ClusterVersionCapabilityClusterAPI) && !enabledCaps.Has(configv1.ClusterVersionCapabilityCompatibilityRequirements) {
+			allErrs = append(allErrs, field.Invalid(field.NewPath("capabilities"), c.Capabilities,
+				"the ClusterAPI capability requires the CompatibilityRequirements capability: add CompatibilityRequirements to capabilities.additionalEnabledCapabilities"))
+		}
+	}
 	if c.Capabilities != nil {
 		allErrs = append(allErrs, validateCapabilities(c.Capabilities, field.NewPath("capabilities"))...)
 	}
@@ -274,7 +307,11 @@ func ValidateInstallConfig(c *types.InstallConfig, usingAgentMethod bool) field.
 		}
 	}
 
-	allErrs = append(allErrs, ValidateFeatureSet(c)...)
+	if c.PKI != nil {
+		allErrs = append(allErrs, pkivalidation.ValidatePKIConfig(c.PKI, field.NewPath("pki"))...)
+	}
+
+	allErrs = append(allErrs, featureSetErrs...)
 	allErrs = append(allErrs, validateOSImageStream(c)...)
 
 	return allErrs
@@ -356,8 +393,11 @@ func ipnetworksToStrings(networks []ipnet.IPNet) []string {
 
 // validateNetworkingIPVersion checks parameters for consistency when the user
 // requests single-stack IPv6 or dual-stack modes.
-func validateNetworkingIPVersion(n *types.Networking, p *types.Platform) field.ErrorList {
+func validateNetworkingIPVersion(c *types.InstallConfig) field.ErrorList {
 	var allErrs field.ErrorList
+
+	n := c.Networking
+	p := &c.Platform
 
 	hasIPv4, hasIPv6, presence, addresses := inferIPVersionFromInstallConfig(n)
 
@@ -368,10 +408,17 @@ func validateNetworkingIPVersion(n *types.Networking, p *types.Platform) field.E
 		}
 
 		allowV6Primary := false
-		experimentalDualStackEnabled, _ := strconv.ParseBool(os.Getenv("OPENSHIFT_INSTALL_EXPERIMENTAL_DUAL_STACK"))
 		switch {
-		case p.Azure != nil && experimentalDualStackEnabled:
-			logrus.Warnf("Using experimental Azure dual-stack support")
+		case p.Azure != nil:
+			logrus.Info("Dual Stack support on Azure is still in Dev Preview")
+			// Dualstack is only allowed if platform.azure.ipFamily is set to dual-stack variants
+			if ipFamily := p.Azure.IPFamily; ipFamily.DualStackEnabled() {
+				if ipFamily == network.DualStackIPv6Primary {
+					allowV6Primary = true
+				}
+				break
+			}
+			allErrs = append(allErrs, field.Invalid(field.NewPath("networking"), "DualStack", fmt.Sprintf("dual-stack IPv4/IPv6 can only be specified when platform.azure.ipFamily is %s or %s", network.DualStackIPv4Primary, network.DualStackIPv6Primary)))
 		case p.BareMetal != nil:
 			// We now support ipv6-primary dual stack on baremetal
 			allowV6Primary = true
@@ -427,28 +474,24 @@ func validateNetworkingIPVersion(n *types.Networking, p *types.Platform) field.E
 		case p.Nutanix != nil:
 		case p.None != nil:
 		case p.External != nil:
-		case p.AWS != nil:
+		case p.AWS != nil && p.AWS.IPFamily.DualStackEnabled():
 			// If dual-stack is enabled, there must be both IPv4 and IPv6 service CIDRs
-			if p.AWS.IPFamily.DualStackEnabled() {
-				allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
-				break
-			}
-			fallthrough
+			allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
 		case p.Azure != nil && p.Azure.CloudName == azure.StackCloud:
 			allErrs = append(allErrs, field.Invalid(field.NewPath("networking"), "IPv6", "Azure Stack does not support IPv6"))
+		case p.Azure != nil && p.Azure.IPFamily.DualStackEnabled():
+			allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
 		default:
 			allErrs = append(allErrs, field.Invalid(field.NewPath("networking"), "IPv6", "single-stack IPv6 is not supported for this platform"))
 		}
 
 	case hasIPv4:
 		switch {
-		case p.AWS != nil:
+		case p.Azure != nil && p.Azure.IPFamily.DualStackEnabled():
+			allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
+		case p.AWS != nil && p.AWS.IPFamily.DualStackEnabled():
 			// If dual-stack is enabled, there must be both IPv4 and IPv6 service CIDRs
-			if p.AWS.IPFamily.DualStackEnabled() {
-				allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
-				break
-			}
-			fallthrough
+			allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "when installing dual-stack IPv4/IPv6 you must provide two service networks, one for each IP address type"))
 		default:
 			if len(n.ServiceNetwork) > 1 {
 				allErrs = append(allErrs, field.Invalid(field.NewPath("networking", "serviceNetwork"), strings.Join(ipnetworksToStrings(n.ServiceNetwork), ", "), "only one service network can be specified"))
@@ -459,13 +502,30 @@ func validateNetworkingIPVersion(n *types.Networking, p *types.Platform) field.E
 		// we should have a validation error for no specified machineNetwork, serviceNetwork, or clusterNetwork
 	}
 
+	allErrs = append(allErrs, validateClusterNetworkIPFamily(p, hasIPv4, hasIPv6, presence[networkTypeCluster], addresses[networkTypeCluster])...)
+
 	return allErrs
+}
+
+// validateClusterNetworkIPFamily checks the clusterNetwork family on single-stack clusters.
+func validateClusterNetworkIPFamily(p *types.Platform, hasIPv4, hasIPv6 bool, cn ipAddressType, clusterNetworks []ipnet.IPNet) field.ErrorList {
+	// AWS and Azure dual-stack are reported by the caller.
+	awsDualStack := p.AWS != nil && p.AWS.IPFamily.DualStackEnabled()
+	azureDualStack := p.Azure != nil && p.Azure.IPFamily.DualStackEnabled()
+	if hasIPv4 == hasIPv6 || len(clusterNetworks) == 0 || awsDualStack || azureDualStack {
+		return nil
+	}
+	if cn.IPv4 != hasIPv4 || cn.IPv6 != hasIPv6 {
+		return field.ErrorList{field.Invalid(field.NewPath("networking", networkTypeCluster), strings.Join(ipnetworksToStrings(clusterNetworks), ", "), "clusterNetwork must use the same IP family as serviceNetwork")}
+	}
+	return nil
 }
 
 // validateNetworkEntryOrder ensures the order of CIDR entries is correct in networking configurations.
 // - IPv4 primary dual-stack: IPv4 CIDR first in list
 // - IPv6 primary dual-stack: IPv6 CIDR first in list
-// Some platforms have an explicit field to define the dual-stack variant, for example, platform.aws.ipFamily on AWS.
+// Some platforms have an explicit field to define the dual-stack variant, for example, platform.aws.ipFamily on AWS
+// and platform.azure.ipFamily on Azure.
 func validateNetworkEntryOrder(p *types.Platform, ipAddressType ipAddressType, networks []ipnet.IPNet, allowV6Primary bool, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
@@ -478,6 +538,16 @@ func validateNetworkEntryOrder(p *types.Platform, ipAddressType ipAddressType, n
 	switch {
 	case p.AWS != nil:
 		ipFamily := p.AWS.IPFamily
+
+		if ipFamily == network.DualStackIPv4Primary && ipAddressType.Primary == corev1.IPv6Protocol {
+			allErrs = append(allErrs, field.Invalid(fldPath, strings.Join(ipnetworksToStrings(networks), ", "), "DualStackIPv4Primary requires an IPv4 network first in this list"))
+		}
+
+		if ipFamily == network.DualStackIPv6Primary && ipAddressType.Primary == corev1.IPv4Protocol {
+			allErrs = append(allErrs, field.Invalid(fldPath, strings.Join(ipnetworksToStrings(networks), ", "), "DualStackIPv6Primary requires an IPv6 network first in this list"))
+		}
+	case p.Azure != nil:
+		ipFamily := p.Azure.IPFamily
 
 		if ipFamily == network.DualStackIPv4Primary && ipAddressType.Primary == corev1.IPv6Protocol {
 			allErrs = append(allErrs, field.Invalid(fldPath, strings.Join(ipnetworksToStrings(networks), ", "), "DualStackIPv4Primary requires an IPv4 network first in this list"))
@@ -532,6 +602,20 @@ func validateNetworking(n *types.Networking, fldPath *field.Path) field.ErrorLis
 	}
 	for i, cn := range n.ClusterNetwork {
 		allErrs = append(allErrs, validateClusterNetwork(n, &cn, i, fldPath.Child("clusterNetwork").Index(i))...)
+	}
+
+	if n.NetworkObservability != nil {
+		if n.NetworkObservability.InstallationPolicy == nil {
+			allErrs = append(allErrs, field.Required(fldPath.Child("networkObservability", "installationPolicy"), "installationPolicy is required when networkObservability is specified"))
+		} else {
+			validPolicies := map[types.NetworkObservabilityInstallationPolicy]bool{
+				types.NetworkObservabilityInstallAndEnable: true,
+				types.NetworkObservabilityNoAction:         true,
+			}
+			if !validPolicies[*n.NetworkObservability.InstallationPolicy] {
+				allErrs = append(allErrs, field.NotSupported(fldPath.Child("networkObservability", "installationPolicy"), *n.NetworkObservability.InstallationPolicy, []string{string(types.NetworkObservabilityInstallAndEnable), string(types.NetworkObservabilityNoAction)}))
+			}
+		}
 	}
 
 	return allErrs
@@ -846,6 +930,7 @@ func validateControlPlane(installConfig *types.InstallConfig, fldPath *field.Pat
 	if pool.Replicas != nil && *pool.Replicas == 0 {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("replicas"), pool.Replicas, "number of control plane replicas must be positive"))
 	}
+
 	allErrs = append(allErrs, ValidateMachinePool(platform, pool, fldPath)...)
 	allErrs = append(allErrs, validateFencingCredentialsAndPlatform(installConfig)...)
 	return allErrs
@@ -899,7 +984,7 @@ func validateCompute(platform *types.Platform, control *types.MachinePool, pools
 		}
 		poolNames[p.Name] = true
 		if control != nil && control.Architecture != p.Architecture && !isMultiArchEnabled {
-			allErrs = append(allErrs, field.Invalid(poolFldPath.Child("architecture"), p.Architecture, "heteregeneous multi-arch is not supported; compute pool architecture must match control plane"))
+			allErrs = append(allErrs, field.Invalid(poolFldPath.Child("architecture"), p.Architecture, "heterogeneous multi-arch is not supported; compute pool architecture must match control plane"))
 		}
 
 		// We only allow multi arch on baremetal when the control plane is x86 and compute is arm64.
@@ -1425,6 +1510,7 @@ func validateCloudCredentialsMode(mode types.CredentialsMode, fldPath *field.Pat
 		powervc.Name:   {types.PassthroughCredentialsMode},
 		powervs.Name:   {types.ManualCredentialsMode},
 		nutanix.Name:   {types.ManualCredentialsMode},
+		vsphere.Name:   {types.ManualCredentialsMode},
 	}
 	if validModes, ok := validPlatformCredentialsModes[platform.Name()]; ok {
 		validModesSet := sets.NewString()
@@ -1564,9 +1650,9 @@ func validateAdditionalCABundlePolicy(c *types.InstallConfig) error {
 func ValidateFeatureSet(c *types.InstallConfig) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	featureSets, ok := types.FeatureSetsForProfile()
-	if !ok {
-		logrus.Warnf("no feature sets for cluster profile %q", types.GetClusterProfileName())
+	featureSets, err := types.FeatureSetsForProfile()
+	if err != nil {
+		logrus.Warnf("no feature sets for cluster profile %q. %s", types.GetClusterProfileName(), err)
 	}
 	if _, ok := featureSets[c.FeatureSet]; c.FeatureSet != configv1.CustomNoUpgrade && !ok {
 		sortedFeatureSets := func() []string {
@@ -1648,12 +1734,47 @@ func validateGatedFeatures(c *types.InstallConfig) field.ErrorList {
 
 	gatedFeatures = append(gatedFeatures, validateMachinePoolFeatureGates(c)...)
 
+	gatedFeatures = append(gatedFeatures, featuregates.GatedInstallConfigFeature{
+		FeatureGateName: features.FeatureGateNetworkObservabilityInstall,
+		Condition:       c.Networking != nil && c.Networking.NetworkObservability != nil,
+		Field:           field.NewPath("networking", "networkObservability"),
+	})
+
 	fg := c.EnabledFeatureGates()
-	errMsgTemplate := "this field is protected by the %s feature gate which must be enabled through either the TechPreviewNoUpgrade or CustomNoUpgrade feature set"
+
+	// featureSetsForGate describes the feature sets through which the gate can
+	// be enabled. Gates enabled by TechPreviewNoUpgrade keep the standard
+	// message; gates that TechPreviewNoUpgrade does not enable (currently
+	// DevPreviewNoUpgrade-only gates) must name the feature sets that do
+	// enable them, or the instruction in the error would not work.
+	featureSetsForGate := func(gate configv1.FeatureGateName) string {
+		standardSets := "either the TechPreviewNoUpgrade or CustomNoUpgrade feature set"
+		featureSets, err := types.FeatureSetsForProfile()
+		if err != nil {
+			return standardSets
+		}
+		var sets []string
+		for name, set := range featureSets {
+			if name == configv1.Default {
+				continue
+			}
+			for _, enabled := range set.Enabled {
+				if enabled.FeatureGateAttributes.Name == gate {
+					sets = append(sets, string(name))
+					break
+				}
+			}
+		}
+		if len(sets) == 0 || slices.Contains(sets, string(configv1.TechPreviewNoUpgrade)) {
+			return standardSets
+		}
+		sort.Strings(sets)
+		return fmt.Sprintf("either the %s or CustomNoUpgrade feature set", strings.Join(sets, " or "))
+	}
 
 	fgCheck := func(c featuregates.GatedInstallConfigFeature) {
 		if !fg.Enabled(c.FeatureGateName) && c.Condition {
-			errMsg := fmt.Sprintf(errMsgTemplate, c.FeatureGateName)
+			errMsg := fmt.Sprintf("this field is protected by the %s feature gate which must be enabled through %s", c.FeatureGateName, featureSetsForGate(c.FeatureGateName))
 			allErrs = append(allErrs, field.Forbidden(c.Field, errMsg))
 		}
 	}
@@ -1665,11 +1786,30 @@ func validateGatedFeatures(c *types.InstallConfig) field.ErrorList {
 	return allErrs
 }
 
+func validateMachineManagement(platform *types.Platform, p *types.MachinePool, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	if p.Management != types.ClusterAPI {
+		return allErrs
+	}
+
+	switch platform.Name() {
+	case aws.Name:
+		// ATM, ClusterAPI management is only supported for worker and edge compute pool
+		if p.Name == types.MachinePoolControlPlaneRoleName {
+			allErrs = append(allErrs, field.Invalid(fldPath, p.Management, fmt.Sprintf("%s machines cannot be managed by Cluster API", p.Name)))
+		}
+	default:
+		allErrs = append(allErrs, field.Invalid(fldPath, p.Management, fmt.Sprintf("machines cannot be managed by Cluster API for platform %s", platform.Name())))
+	}
+	return allErrs
+}
+
 // validateReleaseArchitecture ensures a compatible payload is used according to the desired architecture of the cluster.
 func validateReleaseArchitecture(controlPlanePool *types.MachinePool, computePool []types.MachinePool, releaseArch types.Architecture) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	clusterArch := version.DefaultArch()
+	clusterArch := types.DefaultArch()
 	if controlPlanePool != nil && controlPlanePool.Architecture != "" {
 		clusterArch = controlPlanePool.Architecture
 	}
@@ -1757,10 +1897,20 @@ func validateFencingCredentialsAndPlatform(installConfig *types.InstallConfig) (
 	fencingCredentials := installConfig.ControlPlane.Fencing
 	allErrs := field.ErrorList{}
 	if fencingCredentials != nil {
+
 		allErrs = append(allErrs, common.ValidateUniqueAndRequiredFields(fencingCredentials.Credentials, fldPath.Child("credentials"), func([]byte) bool { return false })...)
 		allErrs = append(allErrs, validateFencingForPlatform(installConfig, fldPath)...)
 
 		for i, credential := range fencingCredentials.Credentials {
+			credPath := fldPath.Child("credentials").Index(i)
+			if credential.HostName == "" && credential.MACAddress == "" {
+				allErrs = append(allErrs, field.Required(credPath, "at least one of hostname or macaddress must be provided"))
+			}
+			if credential.MACAddress != "" {
+				if err := validate.MAC(credential.MACAddress); err != nil {
+					allErrs = append(allErrs, field.Invalid(credPath.Child("macAddress"), credential.MACAddress, err.Error()))
+				}
+			}
 			if len(credential.CertificateVerification) > 0 && credential.CertificateVerification != types.CertificateVerificationDisabled && credential.CertificateVerification != types.CertificateVerificationEnabled {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("credentials").Index(i).Key("CertificateVerification"), installConfig.ControlPlane.Fencing.Credentials[i].CertificateVerification, fmt.Sprintf("invalid certificate verification; %q should set to one of the following: ['Enabled' (default), 'Disabled']", credential.CertificateVerification)))
 			}
@@ -1785,17 +1935,14 @@ func validateFencingForPlatform(config *types.InstallConfig, fldPath *field.Path
 
 func validateOSImageStream(config *types.InstallConfig) field.ErrorList {
 	errs := field.ErrorList{}
-	if len(config.OSImageStream) != 0 && config.IsSCOS() {
-		errs = append(errs, field.Forbidden(field.NewPath("osImageStream"), "OS Image Streams are only supported on OCP clusters using RHCOS"))
-	}
+	validStreams := types.OSImageStreamValues()
 
-	supportedValues := []string{string(types.OSImageStreamRHCOS9), string(types.OSImageStreamRHCOS10)}
-	if config.OSImageStream != "" && !slices.Contains(supportedValues, string(config.OSImageStream)) {
+	if !slices.Contains(validStreams, config.OSImageStream) {
 		errs = append(errs,
-			field.Forbidden(
+			field.NotSupported(
 				field.NewPath("osImageStream"),
-				fmt.Sprintf("Unsupported OS Image Stream. Supported values are: %s", strings.Join(supportedValues, ", ")),
-			))
+				config.OSImageStream,
+				validStreams))
 	}
 	return errs
 }

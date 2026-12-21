@@ -18,6 +18,7 @@ import (
 	icazure "github.com/openshift/installer/pkg/asset/installconfig/azure"
 	"github.com/openshift/installer/pkg/types"
 	"github.com/openshift/installer/pkg/types/azure"
+	utils "github.com/openshift/installer/pkg/utils"
 )
 
 const (
@@ -88,6 +89,7 @@ func Machines(clusterID string, config *types.InstallConfig, pool *types.Machine
 			},
 		}
 		*machineSetProvider = *provider
+		utils.SetMachineOSStreamLabels(&machine, config)
 		machines = append(machines, machine)
 	}
 
@@ -148,6 +150,7 @@ func Machines(clusterID string, config *types.InstallConfig, pool *types.Machine
 			},
 		},
 	}
+	utils.SetCPMSOSStreamLabels(controlPlaneMachineSet, config)
 
 	if len(failureDomains) > 0 {
 		controlPlaneMachineSet.Spec.Template.OpenShiftMachineV1Beta1Machine.FailureDomains = &machinev1.FailureDomains{
@@ -243,11 +246,22 @@ func provider(platform *azure.Platform, mpool *azure.MachinePool, osImage string
 			}
 
 			if disk.ManagedDisk.DiskEncryptionSet != nil {
-				dataDisk.ManagedDisk.DiskEncryptionSet = (*machineapi.DiskEncryptionSetParameters)(disk.ManagedDisk.SecurityProfile.DiskEncryptionSet)
+				encryptionSetID := disk.ManagedDisk.DiskEncryptionSet.ID
+				if encryptionSetID == "" {
+					return nil, fmt.Errorf("data disk %s has invalid disk encryption set: empty ID", disk.NameSuffix)
+				}
+				dataDisk.ManagedDisk.DiskEncryptionSet = &machineapi.DiskEncryptionSetParameters{
+					ID: encryptionSetID,
+				}
 			}
 		}
 
 		dataDisks = append(dataDisks, dataDisk)
+	}
+
+	capacityReservationGroupID := ""
+	if mpool.CapacityReservationGroup != nil {
+		capacityReservationGroupID = mpool.CapacityReservationGroup.ToID()
 	}
 
 	spec := &machineapi.AzureMachineProviderSpec{
@@ -269,18 +283,19 @@ func provider(platform *azure.Platform, mpool *azure.MachinePool, osImage string
 				SecurityProfile:    diskSecurityProfile,
 			},
 		},
-		SecurityProfile:       securityProfile,
-		UltraSSDCapability:    ultraSSDCapability,
-		Zone:                  az,
-		Subnet:                subnet,
-		ManagedIdentity:       managedIdentity,
-		Vnet:                  virtualNetwork,
-		ResourceGroup:         rg,
-		NetworkResourceGroup:  networkResourceGroup,
-		PublicLoadBalancer:    publicLB,
-		AcceleratedNetworking: getVMNetworkingType(mpool.VMNetworkingType),
-		Tags:                  platform.UserTags,
-		DataDisks:             dataDisks,
+		SecurityProfile:            securityProfile,
+		UltraSSDCapability:         ultraSSDCapability,
+		Zone:                       az,
+		Subnet:                     subnet,
+		ManagedIdentity:            managedIdentity,
+		Vnet:                       virtualNetwork,
+		ResourceGroup:              rg,
+		NetworkResourceGroup:       networkResourceGroup,
+		PublicLoadBalancer:         publicLB,
+		AcceleratedNetworking:      getVMNetworkingType(mpool.VMNetworkingType),
+		Tags:                       platform.UserTags,
+		DataDisks:                  dataDisks,
+		CapacityReservationGroupID: capacityReservationGroupID,
 	}
 	var bootDiagnostics *machineapi.AzureDiagnostics
 	if platform.DefaultMachinePlatform != nil {
@@ -387,6 +402,10 @@ func getVMNetworkingType(value string) bool {
 }
 
 func generateSecurityProfile(mpool *azure.MachinePool) *machineapi.SecurityProfile {
+	if !mpool.EncryptionAtHost && (mpool.Settings == nil || mpool.Settings.SecurityType == "") {
+		return nil
+	}
+
 	securityProfile := &machineapi.SecurityProfile{}
 
 	if mpool.EncryptionAtHost {
@@ -455,5 +474,9 @@ func mapiImage(osImage azure.OSImage, azEnv azure.CloudEnvironment, confidential
 // for MAPI, by removing the /subspcription/ prefix.
 func trimSubscriptionPrefix(image string) string {
 	rgIndex := strings.Index(image, "/resourceGroups/")
+	// Allow invalid inputs to fail downstream
+	if rgIndex < 0 {
+		return image
+	}
 	return image[rgIndex:]
 }

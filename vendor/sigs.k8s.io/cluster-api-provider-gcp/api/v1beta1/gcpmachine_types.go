@@ -142,14 +142,6 @@ const (
 	ConfidentialComputePolicyTDX ConfidentialComputePolicy = "IntelTrustedDomainExtensions"
 )
 
-// Confidential VM Technology support depends on the configured machine types.
-// reference: https://cloud.google.com/compute/confidential-vm/docs/os-and-machine-type#machine-type
-var (
-	confidentialMachineSeriesSupportingSev    = []string{"n2d", "c2d", "c3d"}
-	confidentialMachineSeriesSupportingSevsnp = []string{"n2d"}
-	confidentialMachineSeriesSupportingTdx    = []string{"c3"}
-)
-
 // HostMaintenancePolicy represents the desired behavior ase of a host maintenance event.
 type HostMaintenancePolicy string
 
@@ -175,7 +167,7 @@ type ManagedKey struct {
 	// KMSKeyName is the name of the encryption key that is stored in Google Cloud KMS. For example:
 	// "kmsKeyName": "projects/kms_project_id/locations/region/keyRings/key_region/cryptoKeys/key
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Pattern=`projects\/[-_[A-Za-z0-9]+\/locations\/[-_[A-Za-z0-9]+\/keyRings\/[-_[A-Za-z0-9]+\/cryptoKeys\/[-_[A-Za-z0-9]+`
+	// +kubebuilder:validation:Pattern=`projects\/[-_:[A-Za-z0-9]+\/locations\/[-_[A-Za-z0-9]+\/keyRings\/[-_[A-Za-z0-9]+\/cryptoKeys\/[-_[A-Za-z0-9]+`
 	// +kubebuilder:validation:MaxLength=160
 	KMSKeyName string `json:"kmsKeyName,omitempty"`
 }
@@ -215,7 +207,7 @@ type CustomerEncryptionKey struct {
 	// The maximum length is based on the Service Account ID (max 30), Project (max 30), and a valid gcloud email
 	// suffix ("iam.gserviceaccount.com").
 	// +kubebuilder:validation:MaxLength=85
-	// +kubebuilder:validation:Pattern=`[-_[A-Za-z0-9]+@[-_[A-Za-z0-9]+.iam.gserviceaccount.com`
+	// +kubebuilder:validation:Pattern=`[-_.[A-Za-z0-9]+@[-_.[A-Za-z0-9]+.iam.gserviceaccount.com`
 	// +optional
 	KMSKeyServiceAccount *string `json:"kmsKeyServiceAccount,omitempty"`
 	// ManagedKey references keys managed by the Cloud Key Management Service. This should be set when KeyType is Managed.
@@ -468,7 +460,7 @@ type GCPMachineStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Cluster",type="string",JSONPath=".metadata.labels.cluster\\.x-k8s\\.io/cluster-name",description="Cluster to which this GCPMachine belongs"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.instanceState",description="GCE instance state"
-// +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.ready",description="Machine ready status"
+// +kubebuilder:printcolumn:name="Ready",type="boolean",JSONPath=".status.ready",description="Machine ready status"
 // +kubebuilder:printcolumn:name="InstanceID",type="string",JSONPath=".spec.providerID",description="GCE instance ID"
 // +kubebuilder:printcolumn:name="Machine",type="string",JSONPath=".metadata.ownerReferences[?(@.kind==\"Machine\")].name",description="Machine object which owns with this GCPMachine"
 
@@ -491,5 +483,5 @@ type GCPMachineList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&GCPMachine{}, &GCPMachineList{})
+	objectTypes = append(objectTypes, &GCPMachine{}, &GCPMachineList{})
 }

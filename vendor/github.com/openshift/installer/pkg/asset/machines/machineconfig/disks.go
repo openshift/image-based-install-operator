@@ -3,7 +3,6 @@ package machineconfig
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
 	"text/template"
 
@@ -75,8 +74,7 @@ func ForDiskSetup(role, device, label, path string, diskType types.DiskType) (*m
 	}
 
 	// Remove all non-alphanumeric characters from the label
-	reg := regexp.MustCompile(`[^a-zA-Z0-9]+`)
-	label = reg.ReplaceAllString(label, "")
+	label = types.SanitizeDiskLabel(label)
 
 	mountUnit := diskMount{
 		MountPath: path,
@@ -154,9 +152,6 @@ func ForDiskSetup(role, device, label, path string, diskType types.DiskType) (*m
 //
 // Returns the ignition configuration as a runtime.RawExtension for use in MachineConfig.
 func getDiskIgnition(ignConfig igntypes.Config, device, label, path, units string) (runtime.RawExtension, error) {
-	unitName := strings.Trim(path, "/")
-	unitName = strings.ReplaceAll(unitName, "/", "-")
-
 	ignConfig.Storage.Disks = append(ignConfig.Storage.Disks, igntypes.Disk{
 		Device: device,
 		Partitions: []igntypes.Partition{{
@@ -176,7 +171,7 @@ func getDiskIgnition(ignConfig igntypes.Config, device, label, path, units strin
 		WipeFilesystem: ptr.To(true),
 	})
 	ignConfig.Systemd.Units = append(ignConfig.Systemd.Units, igntypes.Unit{
-		Name:     fmt.Sprintf("%s.mount", unitName),
+		Name:     types.MountUnitName(path),
 		Enabled:  ptr.To(true),
 		Contents: &units,
 	})

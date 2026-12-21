@@ -24,7 +24,6 @@ import (
 	"reflect"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -36,8 +35,7 @@ import (
 
 // SetupImageClusterInstallWebhookWithManager registers the ImageClusterInstall validating webhook.
 func SetupImageClusterInstallWebhookWithManager(mgr ctrl.Manager) error {
-	if err := ctrl.NewWebhookManagedBy(mgr).
-		For(&apiv1alpha1.ImageClusterInstall{}).
+	if err := ctrl.NewWebhookManagedBy(mgr, &apiv1alpha1.ImageClusterInstall{}).
 		WithValidator(&ImageClusterInstallValidator{Client: mgr.GetClient()}).
 		Complete(); err != nil {
 		return fmt.Errorf("failed to set up the ImageClusterInstall webhook: %w", err)
@@ -53,28 +51,16 @@ type ImageClusterInstallValidator struct {
 	Client client.Client
 }
 
-var _ admission.CustomValidator = &ImageClusterInstallValidator{}
+var _ admission.Validator[*apiv1alpha1.ImageClusterInstall] = &ImageClusterInstallValidator{}
 
-func (v *ImageClusterInstallValidator) ValidateCreate(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
-	ici, ok := obj.(*apiv1alpha1.ImageClusterInstall)
-	if !ok {
-		return nil, fmt.Errorf("expected an ImageClusterInstall but got %T", obj)
-	}
+func (v *ImageClusterInstallValidator) ValidateCreate(ctx context.Context, ici *apiv1alpha1.ImageClusterInstall) (admission.Warnings, error) {
 	if warnings, err := ici.ValidateCreate(); err != nil {
 		return warnings, err
 	}
 	return nil, v.authorizeBareMetalHostRef(ctx, ici.Spec.BareMetalHostRef)
 }
 
-func (v *ImageClusterInstallValidator) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	oldICI, ok := oldObj.(*apiv1alpha1.ImageClusterInstall)
-	if !ok {
-		return nil, fmt.Errorf("expected an ImageClusterInstall but got %T", oldObj)
-	}
-	newICI, ok := newObj.(*apiv1alpha1.ImageClusterInstall)
-	if !ok {
-		return nil, fmt.Errorf("expected an ImageClusterInstall but got %T", newObj)
-	}
+func (v *ImageClusterInstallValidator) ValidateUpdate(ctx context.Context, oldICI, newICI *apiv1alpha1.ImageClusterInstall) (admission.Warnings, error) {
 	if warnings, err := newICI.ValidateUpdate(oldICI); err != nil {
 		return warnings, err
 	}
@@ -86,9 +72,9 @@ func (v *ImageClusterInstallValidator) ValidateUpdate(ctx context.Context, oldOb
 	return nil, v.authorizeBareMetalHostRef(ctx, newICI.Spec.BareMetalHostRef)
 }
 
-// ValidateDelete is only here because admission.CustomValidator requires it. The webhook
+// ValidateDelete is only here because admission.Validator requires it. The webhook
 // is not registered for DELETE, so it is never called.
-func (v *ImageClusterInstallValidator) ValidateDelete(_ context.Context, _ runtime.Object) (admission.Warnings, error) {
+func (v *ImageClusterInstallValidator) ValidateDelete(_ context.Context, _ *apiv1alpha1.ImageClusterInstall) (admission.Warnings, error) {
 	return nil, nil
 }
 
