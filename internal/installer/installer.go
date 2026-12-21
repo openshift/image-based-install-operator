@@ -158,7 +158,7 @@ func getEffectiveMachineNetworks(ici *v1alpha1.ImageClusterInstall) []string {
 	return nil
 }
 
-// all the logic of creating right noProxy is part of LCA, here we just pass it as is
+// noProxy is passed as is. The installer and LCA add the cluster's own entries to it.
 func proxy(iciProxy *v1alpha1.Proxy) *installertypes.Proxy {
 	if iciProxy == nil || (iciProxy.HTTPSProxy == "" && iciProxy.HTTPProxy == "") {
 		return nil

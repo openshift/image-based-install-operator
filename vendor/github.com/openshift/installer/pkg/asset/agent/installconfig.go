@@ -10,7 +10,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	configv1 "github.com/openshift/api/config/v1"
-	"github.com/openshift/api/features"
 	"github.com/openshift/installer/pkg/asset"
 	"github.com/openshift/installer/pkg/asset/installconfig"
 	"github.com/openshift/installer/pkg/asset/releaseimage"
@@ -125,8 +124,8 @@ func ValidateSupportedPlatforms(platform types.Platform, controlPlaneArch string
 	if platform.Name() != none.Name && controlPlaneArch == types.ArchitecturePPC64LE {
 		allErrs = append(allErrs, field.Invalid(fieldPath, platform.Name(), fmt.Sprintf("CPU architecture \"%s\" only supports platform \"%s\".", types.ArchitecturePPC64LE, none.Name)))
 	}
-	if platform.Name() != none.Name && controlPlaneArch == types.ArchitectureS390X {
-		allErrs = append(allErrs, field.Invalid(fieldPath, platform.Name(), fmt.Sprintf("CPU architecture \"%s\" only supports platform \"%s\".", types.ArchitectureS390X, none.Name)))
+	if platform.Name() != none.Name && platform.Name() != external.Name && controlPlaneArch == types.ArchitectureS390X {
+		allErrs = append(allErrs, field.Invalid(fieldPath, platform.Name(), fmt.Sprintf("CPU architecture \"%s\" only supports platform \"%s\" or \"%s\".", types.ArchitectureS390X, none.Name, external.Name)))
 	}
 	return allErrs
 }
@@ -135,6 +134,7 @@ func (a *OptionalInstallConfig) validatePlatformsByName(installConfig *types.Ins
 	var allErrs field.ErrorList
 
 	if installConfig.Platform.Name() == external.Name {
+		// Validate OCI platform requirements
 		if installConfig.Platform.External.PlatformName == ExternalPlatformNameOci &&
 			installConfig.Platform.External.CloudControllerManager != external.CloudControllerManagerTypeExternal {
 			fieldPath := field.NewPath("platform", "external", "cloudControllerManager")
@@ -268,14 +268,6 @@ func (a *OptionalInstallConfig) validateTNFConfiguration(installConfig *types.In
 		return nil
 	}
 
-	// At this point we know: 2 replicas + fencing configured
-	// Check if TNF feature gate is enabled
-	if !installConfig.Enabled(features.FeatureGateDualReplica) {
-		fieldPath := field.NewPath("controlPlane", "fencing")
-		allErrs = append(allErrs, field.Invalid(fieldPath, "configured",
-			"fencing configuration requires FeatureGateDualReplica to be enabled"))
-	}
-
 	// Validate fencing credentials count matches control plane replicas
 	if len(installConfig.ControlPlane.Fencing.Credentials) != 2 {
 		fieldPath := field.NewPath("controlPlane", "fencing", "credentials")
@@ -294,10 +286,7 @@ func (a *OptionalInstallConfig) validateControlPlaneConfiguration(installConfig 
 		// Basic boundary check for control plane replicas
 		if *installConfig.ControlPlane.Replicas < 1 || *installConfig.ControlPlane.Replicas > 5 {
 			fieldPath = field.NewPath("controlPlane", "replicas")
-			supportedControlPlaneRange := []string{"3", "1", "4", "5", "2 (with arbiter)"}
-			if installConfig.Enabled(features.FeatureGateDualReplica) {
-				supportedControlPlaneRange = append(supportedControlPlaneRange, "2 (with fencing)")
-			}
+			supportedControlPlaneRange := []string{"3", "1", "4", "5", "2 (with arbiter)", "2 (with fencing)"}
 			allErrs = append(allErrs, field.NotSupported(fieldPath, installConfig.ControlPlane.Replicas, supportedControlPlaneRange))
 		}
 	}
@@ -338,10 +327,8 @@ func (a *OptionalInstallConfig) validateSNOConfiguration(installConfig *types.In
 // VCenterCredentialsAreProvided returns true if server, username, password, or at least one datacenter
 // have been provided.
 func VCenterCredentialsAreProvided(vcenter vsphere.VCenter) bool {
-	if vcenter.Server != "" || vcenter.Username != "" || vcenter.Password != "" || len(vcenter.Datacenters) > 0 {
-		return true
-	}
-	return false
+	return vcenter.Server != "" || vcenter.Username != "" || vcenter.Password != "" ||
+		vcenter.ComponentCredentials != nil || len(vcenter.Datacenters) > 0
 }
 
 func (a *OptionalInstallConfig) validateVSpherePlatform(installConfig *types.InstallConfig) field.ErrorList {
@@ -362,6 +349,12 @@ func (a *OptionalInstallConfig) validateVSpherePlatform(installConfig *types.Ins
 			if vcenter.Server == "" {
 				fieldPath := vcenterPath.Child("server")
 				allErrs = append(allErrs, field.Required(fieldPath, message))
+			}
+			if vspherePlatform.CredentialType == vsphere.CredentialTypeComponentScoped {
+				if len(vcenter.Datacenters) == 0 {
+					allErrs = append(allErrs, field.Required(vcenterPath.Child("datacenters"), message))
+				}
+				continue
 			}
 			if vcenter.Username == "" {
 				fieldPath := vcenterPath.Child("user")
@@ -461,6 +454,11 @@ func warnUnusedConfig(installConfig *types.InstallConfig) {
 			fieldPath := computePath.Child("platform")
 			logrus.Warnf("%s is ignored", fieldPath)
 		}
+
+		if len(compute.DiskSetup) > 0 {
+			fieldPath := computePath.Child("diskSetup")
+			logrus.Warnf("%s is ignored", fieldPath)
+		}
 	}
 
 	if installConfig.ControlPlane.Hyperthreading != "Enabled" {
@@ -470,6 +468,11 @@ func warnUnusedConfig(installConfig *types.InstallConfig) {
 
 	if installConfig.ControlPlane.Platform != (types.MachinePoolPlatform{}) {
 		fieldPath := field.NewPath("controlPlane", "platform")
+		logrus.Warnf("%s is ignored", fieldPath)
+	}
+
+	if len(installConfig.ControlPlane.DiskSetup) > 0 {
+		fieldPath := field.NewPath("controlPlane", "diskSetup")
 		logrus.Warnf("%s is ignored", fieldPath)
 	}
 
@@ -536,11 +539,6 @@ func warnUnusedConfig(installConfig *types.InstallConfig) {
 		if vspherePlatform.DiskType != "" {
 			fieldPath := vsPath.Child("diskType")
 			logrus.Warnf("%s: %s is ignored", fieldPath, vspherePlatform.DiskType)
-		}
-
-		if vspherePlatform.LoadBalancer != nil && !reflect.DeepEqual(*vspherePlatform.LoadBalancer, configv1.VSpherePlatformLoadBalancer{}) {
-			fieldPath := vsPath.Child("loadBalancer")
-			logrus.Warnf("%s: %v is ignored", fieldPath, vspherePlatform.LoadBalancer)
 		}
 
 		if len(vspherePlatform.Hosts) > 1 {

@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC.
+// Copyright 2026 Google LLC.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -319,16 +319,14 @@ func (s AdminQuotaPolicy) MarshalJSON() ([]byte, error) {
 
 // Analysis: A message to group the analysis information.
 type Analysis struct {
-	// Analysis: Output only. Analysis result of updating a policy.
-	Analysis *AnalysisResult `json:"analysis,omitempty"`
+	// AnalysisResult: Output only. Analysis result of updating a policy.
+	AnalysisResult *AnalysisResult `json:"analysisResult,omitempty"`
 	// AnalysisType: Output only. The type of analysis.
 	//
 	// Possible values:
 	//   "ANALYSIS_TYPE_UNSPECIFIED" - Unspecified analysis type. Do not use.
 	//   "ANALYSIS_TYPE_DEPENDENCY" - The analysis of service dependencies.
 	//   "ANALYSIS_TYPE_RESOURCE_USAGE" - The analysis of service resource usage.
-	//   "ANALYSIS_TYPE_RESOURCE_EXISTENCE" - The analysis of service resource
-	// existence.
 	AnalysisType string `json:"analysisType,omitempty"`
 	// DisplayName: Output only. The user friendly display name of the analysis
 	// type. E.g. service dependency analysis, service resource usage analysis,
@@ -337,15 +335,15 @@ type Analysis struct {
 	// Service: The names of the service that has analysis result of warnings or
 	// blockers. Example: `services/storage.googleapis.com`.
 	Service string `json:"service,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "Analysis") to
+	// ForceSendFields is a list of field names (e.g. "AnalysisResult") to
 	// unconditionally include in API requests. By default, fields with empty or
 	// default values are omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
 	// details.
 	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "Analysis") to include in API
-	// requests with the JSON null value. By default, fields with empty values are
-	// omitted from API requests. See
+	// NullFields is a list of field names (e.g. "AnalysisResult") to include in
+	// API requests with the JSON null value. By default, fields with empty values
+	// are omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
 	NullFields []string `json:"-"`
 }
@@ -485,6 +483,8 @@ func (s Api) MarshalJSON() ([]byte, error) {
 type Aspect struct {
 	// Kind: The type of this aspect configuration.
 	Kind string `json:"kind,omitempty"`
+	// Rules: Optional. Rules of the Configuration.
+	Rules []*AspectRule `json:"rules,omitempty"`
 	// Spec: Content of the configuration. The underlying schema should be defined
 	// by Aspect owners as protobuf message under `google/api/configaspects/proto`.
 	Spec googleapi.RawMessage `json:"spec,omitempty"`
@@ -503,6 +503,33 @@ type Aspect struct {
 
 func (s Aspect) MarshalJSON() ([]byte, error) {
 	type NoMethod Aspect
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// AspectRule: Rule-based configuration for an aspect.
+type AspectRule struct {
+	// Config: Required. Rules of the configuration. The underlying schema should
+	// be defined by Aspect owners as protobuf message under
+	// `google/api/configaspects/proto`.
+	Config googleapi.RawMessage `json:"config,omitempty"`
+	// Selector: Required. Selects the RPC methods to which this rule applies.
+	// Refer to selector for syntax details.
+	Selector string `json:"selector,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "Config") to unconditionally
+	// include in API requests. By default, fields with empty or default values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "Config") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s AspectRule) MarshalJSON() ([]byte, error) {
+	type NoMethod AspectRule
 	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
@@ -737,7 +764,9 @@ type BackendRule struct {
 	// OverridesByRequestProtocol: The map between request protocol and the backend
 	// address.
 	OverridesByRequestProtocol map[string]BackendRule `json:"overridesByRequestProtocol,omitempty"`
-	// PathTranslation: no-lint
+	// PathTranslation: Path translation specifies how to combine the backend
+	// address with the request path in order to produce the appropriate forwarding
+	// URL for the request. See PathTranslation for more details.
 	//
 	// Possible values:
 	//   "PATH_TRANSLATION_UNSPECIFIED"
@@ -1191,7 +1220,7 @@ type CommonLanguageSettings struct {
 	// Example: https://cloud.google.com/nodejs/docs/reference/asset/latest
 	ReferenceDocsUri string `json:"referenceDocsUri,omitempty"`
 	// SelectiveGapicGeneration: Configuration for which RPCs should be generated
-	// in the GAPIC client.
+	// in the GAPIC client. Note: This field should not be used in most cases.
 	SelectiveGapicGeneration *SelectiveGapicGeneration `json:"selectiveGapicGeneration,omitempty"`
 	// ForceSendFields is a list of field names (e.g. "Destinations") to
 	// unconditionally include in API requests. By default, fields with empty or
@@ -1214,30 +1243,30 @@ func (s CommonLanguageSettings) MarshalJSON() ([]byte, error) {
 // ConsumerPolicy: Consumer Policy is a set of rules that define what services
 // or service groups can be used for a cloud resource hierarchy.
 type ConsumerPolicy struct {
-	// Annotations: Optional. Annotations is an unstructured key-value map stored
-	// with a policy that may be set by external tools to store and retrieve
-	// arbitrary metadata. They are not queryable and should be preserved when
-	// modifying objects. AIP-128 (https://google.aip.dev/128#annotations)
-	Annotations map[string]string `json:"annotations,omitempty"`
-	// EnableRules: Enable rules define usable services and service groups.
+	// CreateTime: Output only. The time the policy was created. For singleton
+	// policies, this is the first touch of the policy.
+	CreateTime string `json:"createTime,omitempty"`
+	// EnableRules: Enable rules define usable services and groups. There can
+	// currently be at most one `EnableRule`. This restriction will be lifted in
+	// later releases.
 	EnableRules []*EnableRule `json:"enableRules,omitempty"`
 	// Etag: An opaque tag indicating the current version of the policy, used for
 	// concurrency control.
 	Etag string `json:"etag,omitempty"`
-	// Name: Output only. The resource name of the policy. We only allow consumer
-	// policy name as `default` for now: `projects/12345/consumerPolicies/default`,
+	// Name: Output only. The resource name of the policy. Only the `default`
+	// policy is supported: `projects/12345/consumerPolicies/default`,
 	// `folders/12345/consumerPolicies/default`,
 	// `organizations/12345/consumerPolicies/default`.
 	Name string `json:"name,omitempty"`
-	// UpdateTime: The last-modified time.
+	// UpdateTime: Output only. The time the policy was last updated.
 	UpdateTime string `json:"updateTime,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "Annotations") to
+	// ForceSendFields is a list of field names (e.g. "CreateTime") to
 	// unconditionally include in API requests. By default, fields with empty or
 	// default values are omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
 	// details.
 	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "Annotations") to include in API
+	// NullFields is a list of field names (e.g. "CreateTime") to include in API
 	// requests with the JSON null value. By default, fields with empty values are
 	// omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
@@ -1271,6 +1300,18 @@ type ConsumerQuotaLimit struct {
 	// SupportedLocations: List of all supported locations. This field is present
 	// only if the limit has a {region} or {zone} dimension.
 	SupportedLocations []string `json:"supportedLocations,omitempty"`
+	// TrafficSource: Indicates the traffic type attribution for this quota limit
+	// (e.g. agentic). This is an informational field used to categorize and filter
+	// the quota limits.
+	//
+	// Possible values:
+	//   "TRAFFIC_SOURCE_UNSPECIFIED" - This quota limit applies to all traffic.
+	// This is the default value.
+	//   "TRAFFIC_SOURCE_NONAGENTIC" - This quota limit applies to traffic not
+	// recognized as agentic.
+	//   "TRAFFIC_SOURCE_AGENTIC" - This quota limit applies to only agentic
+	// traffic.
+	TrafficSource string `json:"trafficSource,omitempty"`
 	// Unit: The limit unit. An example unit would be `1/{project}/{region}` Note
 	// that `{project}` and `{region}` are not placeholders in this example; the
 	// literal characters `{` and `}` occur in the string.
@@ -1501,8 +1542,8 @@ func (s ContextRule) MarshalJSON() ([]byte, error) {
 // Example: control: environment: servicecontrol.googleapis.com
 type Control struct {
 	// Environment: The service controller environment to use. If empty, no control
-	// plane feature (like quota and billing) will be enabled. The recommended
-	// value for most services is servicecontrol.googleapis.com
+	// plane features (like quota and billing) will be enabled. The recommended
+	// value for most services is servicecontrol.googleapis.com.
 	Environment string `json:"environment,omitempty"`
 	// MethodPolicies: Defines policies applying to the API methods of the service.
 	MethodPolicies []*MethodPolicy `json:"methodPolicies,omitempty"`
@@ -1858,10 +1899,10 @@ func (s EnableFailure) MarshalJSON() ([]byte, error) {
 	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
-// EnableRule: The consumer policy rule that defines usable services and
-// service groups.
+// EnableRule: The consumer policy rule that defines enabled services and
+// groups.
 type EnableRule struct {
-	// EnableType: Client and resource project enable type.
+	// EnableType: Deprecated: EnableType is not supported.
 	//
 	// Possible values:
 	//   "ENABLE_TYPE_UNSPECIFIED" - Unspecified enable type, which means enabled
@@ -1875,16 +1916,12 @@ type EnableRule struct {
 	// how consumers differentiate between policy changes made by v1 and v2 clients
 	// and understand what is actually possible based on those different policies.
 	EnableType string `json:"enableType,omitempty"`
-	// Groups: DEPRECATED: Please use field `values`. Service group should have
-	// prefix `groups/`. The names of the service groups that are enabled (Not
-	// Implemented). Example: `groups/googleServices`.
-	Groups []string `json:"groups,omitempty"`
-	// Services: DEPRECATED: Please use field `values`. Service should have prefix
-	// `services/`. The names of the services that are enabled. Example:
-	// `storage.googleapis.com`.
+	// Services: The names of the services that are enabled. Example:
+	// `services/storage.googleapis.com`.
 	Services []string `json:"services,omitempty"`
-	// Values: The names of the services or service groups that are enabled.
-	// Example: `services/storage.googleapis.com`, `groups/googleServices`,
+	// Values: Deprecated: Use the `services` field instead. The names of the
+	// services or service groups that are enabled. Example:
+	// `services/storage.googleapis.com`, `groups/googleServices`,
 	// `groups/allServices`.
 	Values []string `json:"values,omitempty"`
 	// ForceSendFields is a list of field names (e.g. "EnableType") to
@@ -2338,7 +2375,7 @@ type GoogleApiService struct {
 	// Metrics: Defines the metrics used by this service.
 	Metrics []*MetricDescriptor `json:"metrics,omitempty"`
 	// MonitoredResources: Defines the monitored resources used by this service.
-	// This is required by the Service.monitoring and Service.logging
+	// This is required by the `Service.monitoring` and `Service.logging`
 	// configurations.
 	MonitoredResources []*MonitoredResourceDescriptor `json:"monitoredResources,omitempty"`
 	// Monitoring: Monitoring configuration.
@@ -2571,6 +2608,103 @@ func (s GoogleApiServiceusageV1beta1ServiceIdentity) MarshalJSON() ([]byte, erro
 	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
+// GoogleApiServiceusageV2alphaAnalysis: A message to group the analysis
+// information.
+type GoogleApiServiceusageV2alphaAnalysis struct {
+	// AnalysisResult: Output only. Analysis result of updating a policy.
+	AnalysisResult *GoogleApiServiceusageV2alphaAnalysisResult `json:"analysisResult,omitempty"`
+	// AnalysisType: Output only. The type of analysis.
+	//
+	// Possible values:
+	//   "ANALYSIS_TYPE_UNSPECIFIED" - Unspecified analysis type. Do not use.
+	//   "ANALYSIS_TYPE_DEPENDENCY" - The analysis of service dependencies.
+	//   "ANALYSIS_TYPE_RESOURCE_USAGE" - The analysis of service resource usage.
+	//   "ANALYSIS_TYPE_RESOURCE_EXISTENCE" - The analysis of service resource
+	// existence.
+	AnalysisType string `json:"analysisType,omitempty"`
+	// DisplayName: Output only. The user friendly display name of the analysis
+	// type. E.g. service dependency analysis, service resource usage analysis,
+	// etc.
+	DisplayName string `json:"displayName,omitempty"`
+	// Service: The names of the service that has analysis result of warnings or
+	// blockers. Example: `services/storage.googleapis.com`.
+	Service string `json:"service,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "AnalysisResult") to
+	// unconditionally include in API requests. By default, fields with empty or
+	// default values are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "AnalysisResult") to include in
+	// API requests with the JSON null value. By default, fields with empty values
+	// are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2alphaAnalysis) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2alphaAnalysis
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// GoogleApiServiceusageV2alphaAnalysisResult: An analysis result including
+// blockers and warnings.
+type GoogleApiServiceusageV2alphaAnalysisResult struct {
+	// Blockers: Blocking information that would prevent the policy changes at
+	// runtime.
+	Blockers []*GoogleApiServiceusageV2alphaImpact `json:"blockers,omitempty"`
+	// Warnings: Warning information indicating that the policy changes might be
+	// unsafe, but will not block the changes at runtime.
+	Warnings []*GoogleApiServiceusageV2alphaImpact `json:"warnings,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "Blockers") to
+	// unconditionally include in API requests. By default, fields with empty or
+	// default values are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "Blockers") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2alphaAnalysisResult) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2alphaAnalysisResult
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyMetadata: Metadata for the
+// `AnalyzeConsumerPolicy` method.
+type GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyMetadata struct {
+}
+
+// GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyResponse: The response of
+// analyzing a consumer policy update.
+type GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyResponse struct {
+	// Analysis: The list of analyses returned from performing the intended policy
+	// update analysis. The analysis is grouped by service name and different
+	// analysis types. The empty analysis list means that the consumer policy can
+	// be updated without any warnings or blockers.
+	Analysis []*GoogleApiServiceusageV2alphaAnalysis `json:"analysis,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "Analysis") to
+	// unconditionally include in API requests. By default, fields with empty or
+	// default values are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "Analysis") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyResponse) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2alphaAnalyzeConsumerPolicyResponse
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
 // GoogleApiServiceusageV2alphaConsumerPolicy: Consumer Policy is a set of
 // rules that define what services or service groups can be used for a cloud
 // resource hierarchy.
@@ -2636,6 +2770,53 @@ type GoogleApiServiceusageV2alphaEnableRule struct {
 
 func (s GoogleApiServiceusageV2alphaEnableRule) MarshalJSON() ([]byte, error) {
 	type NoMethod GoogleApiServiceusageV2alphaEnableRule
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// GoogleApiServiceusageV2alphaImpact: A message to group impacts of updating a
+// policy.
+type GoogleApiServiceusageV2alphaImpact struct {
+	// Detail: Output only. User friendly impact detail in a free form message.
+	Detail string `json:"detail,omitempty"`
+	// ImpactType: Output only. The type of impact.
+	//
+	// Possible values:
+	//   "IMPACT_TYPE_UNSPECIFIED" - Reserved Blocks (Block n contains codes from
+	// 100n to 100(n+1) -1 Block 0 - Special/Admin codes Block 1 - Impact Type of
+	// ANALYSIS_TYPE_DEPENDENCY Block 2 - Impact Type of
+	// ANALYSIS_TYPE_RESOURCE_USAGE Block 3 - Impact Type of
+	// ANALYSIS_TYPE_RESOURCE_EXISTENCE ...
+	//   "DEPENDENCY_MISSING_DEPENDENCIES" - Block 1 - Impact Type of
+	// ANALYSIS_TYPE_DEPENDENCY
+	//   "RESOURCE_EXISTENCE_PROJECT" - Block 3 - Impact Type of
+	// ANALYSIS_TYPE_RESOURCE_EXISTENCE
+	ImpactType string `json:"impactType,omitempty"`
+	// Parent: The parent resource that the analysis is based on and the service
+	// name that the analysis is for. Example:
+	// `projects/100/services/compute.googleapis.com`,
+	// folders/101/services/compute.googleapis.com` and
+	// `organizations/102/services/compute.googleapis.com`. Usually, the parent
+	// resource here is same as the parent resource of the analyzed policy.
+	// However, for some analysis types, the parent can be different. For example,
+	// for resource existence analysis, if the parent resource of the analyzed
+	// policy is a folder or an organization, the parent resource here can still be
+	// the project that contains the resources.
+	Parent string `json:"parent,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "Detail") to unconditionally
+	// include in API requests. By default, fields with empty or default values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "Detail") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2alphaImpact) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2alphaImpact
 	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
@@ -2840,9 +3021,100 @@ func (s GoogleApiServiceusageV2betaImpact) MarshalJSON() ([]byte, error) {
 	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
+// GoogleApiServiceusageV2betaMcpEnableRule: McpEnableRule contains MCP
+// enablement related rules.
+type GoogleApiServiceusageV2betaMcpEnableRule struct {
+	// McpServices: List of enabled MCP services.
+	McpServices []*GoogleApiServiceusageV2betaMcpService `json:"mcpServices,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "McpServices") to
+	// unconditionally include in API requests. By default, fields with empty or
+	// default values are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "McpServices") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2betaMcpEnableRule) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2betaMcpEnableRule
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// GoogleApiServiceusageV2betaMcpPolicy: MCP Consumer Policy is a set of rules
+// that define MCP related policy for a cloud resource hierarchy.
+type GoogleApiServiceusageV2betaMcpPolicy struct {
+	// CreateTime: Output only. The time the policy was created. For singleton
+	// policies (such as the `default` policy), this is the first touch of the
+	// policy.
+	CreateTime string `json:"createTime,omitempty"`
+	// Etag: An opaque tag indicating the current version of the policy, used for
+	// concurrency control.
+	Etag string `json:"etag,omitempty"`
+	// McpEnableRules: McpEnableRules contains MCP enablement related rules.
+	McpEnableRules []*GoogleApiServiceusageV2betaMcpEnableRule `json:"mcpEnableRules,omitempty"`
+	// Name: Output only. The resource name of the policy. Only the `default`
+	// policy is supported. We allow the following formats:
+	// `projects/{PROJECT_NUMBER}/mcpPolicies/default`,
+	// `projects/{PROJECT_ID}/mcpPolicies/default`,
+	// `folders/{FOLDER_ID}/mcpPolicies/default`,
+	// `organizations/{ORG_ID}/mcpPolicies/default`.
+	Name string `json:"name,omitempty"`
+	// UpdateTime: Output only. The time the policy was last updated.
+	UpdateTime string `json:"updateTime,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "CreateTime") to
+	// unconditionally include in API requests. By default, fields with empty or
+	// default values are omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "CreateTime") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2betaMcpPolicy) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2betaMcpPolicy
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
+// GoogleApiServiceusageV2betaMcpService: McpService contains the service names
+// that are enabled for MCP.
+type GoogleApiServiceusageV2betaMcpService struct {
+	// Service: The names of the services that are enabled for MCP. Example:
+	// `services/library-example.googleapis.com`
+	Service string `json:"service,omitempty"`
+	// ForceSendFields is a list of field names (e.g. "Service") to unconditionally
+	// include in API requests. By default, fields with empty or default values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
+	// details.
+	ForceSendFields []string `json:"-"`
+	// NullFields is a list of field names (e.g. "Service") to include in API
+	// requests with the JSON null value. By default, fields with empty values are
+	// omitted from API requests. See
+	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
+	NullFields []string `json:"-"`
+}
+
+func (s GoogleApiServiceusageV2betaMcpService) MarshalJSON() ([]byte, error) {
+	type NoMethod GoogleApiServiceusageV2betaMcpService
+	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
+}
+
 // GoogleApiServiceusageV2betaUpdateConsumerPolicyMetadata: Metadata for the
 // `UpdateConsumerPolicy` method.
 type GoogleApiServiceusageV2betaUpdateConsumerPolicyMetadata struct {
+}
+
+// GoogleApiServiceusageV2betaUpdateMcpPolicyMetadata: Metadata for the
+// `UpdateMcpPolicy` method.
+type GoogleApiServiceusageV2betaUpdateMcpPolicyMetadata struct {
 }
 
 // Http: Defines the HTTP configuration for an API service. It contains a list
@@ -3075,24 +3347,15 @@ type Impact struct {
 	//   "IMPACT_TYPE_UNSPECIFIED" - Reserved Blocks (Block n contains codes from
 	// 100n to 100(n+1) -1 Block 0 - Special/Admin codes Block 1 - Impact Type of
 	// ANALYSIS_TYPE_DEPENDENCY Block 2 - Impact Type of
-	// ANALYSIS_TYPE_RESOURCE_USAGE Block 3 - Impact Type of
-	// ANALYSIS_TYPE_RESOURCE_EXISTENCE ...
+	// ANALYSIS_TYPE_RESOURCE_USAGE ...
 	//   "DEPENDENCY_MISSING_DEPENDENCIES" - Block 1 - Impact Type of
 	// ANALYSIS_TYPE_DEPENDENCY
-	//   "RESOURCE_EXISTENCE_PROJECT" - Block 3 - Impact Type of
-	// ANALYSIS_TYPE_RESOURCE_EXISTENCE
 	ImpactType string `json:"impactType,omitempty"`
-	// Parent: The parent resource that the analysis is based on and the service
-	// name that the analysis is for. Example:
-	// `projects/100/services/compute.googleapis.com`,
-	// folders/101/services/compute.googleapis.com` and
-	// `organizations/102/services/compute.googleapis.com`. Usually, the parent
-	// resource here is same as the parent resource of the analyzed policy.
-	// However, for some analysis types, the parent can be different. For example,
-	// for resource existence analysis, if the parent resource of the analyzed
-	// policy is a folder or an organization, the parent resource here can still be
-	// the project that contains the resources.
-	Parent string `json:"parent,omitempty"`
+	// MissingDependency: Output only. This field will be populated only for the
+	// `DEPENDENCY_MISSING_DEPENDENCIES` impact type. Example:
+	// `services/compute.googleapis.com`. Impact.detail will be in format :
+	// `missing service dependency: {missing_dependency}.`
+	MissingDependency string `json:"missingDependency,omitempty"`
 	// ForceSendFields is a list of field names (e.g. "Detail") to unconditionally
 	// include in API requests. By default, fields with empty or default values are
 	// omitted from API requests. See
@@ -3481,8 +3744,8 @@ type ListOperationsResponse struct {
 	Operations []*Operation `json:"operations,omitempty"`
 	// Unreachable: Unordered list. Unreachable resources. Populated when the
 	// request sets `ListOperationsRequest.return_partial_success` and reads across
-	// collections e.g. when attempting to list all resources across all supported
-	// locations.
+	// collections. For example, when attempting to list all resources across all
+	// supported locations.
 	Unreachable []string `json:"unreachable,omitempty"`
 
 	// ServerResponse contains the HTTP response code and headers from the server.
@@ -3687,90 +3950,6 @@ func (s *LongRunning) UnmarshalJSON(data []byte) error {
 	}
 	s.PollDelayMultiplier = float64(s1.PollDelayMultiplier)
 	return nil
-}
-
-// McpEnableRule: McpEnableRule contains MCP enablement related rules.
-type McpEnableRule struct {
-	// McpServices: List of enabled MCP services.
-	McpServices []*McpService `json:"mcpServices,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "McpServices") to
-	// unconditionally include in API requests. By default, fields with empty or
-	// default values are omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
-	// details.
-	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "McpServices") to include in API
-	// requests with the JSON null value. By default, fields with empty values are
-	// omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
-	NullFields []string `json:"-"`
-}
-
-func (s McpEnableRule) MarshalJSON() ([]byte, error) {
-	type NoMethod McpEnableRule
-	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
-}
-
-// McpPolicy: MCP Consumer Policy is a set of rules that define MCP related
-// policy for a cloud resource hierarchy.
-type McpPolicy struct {
-	// CreateTime: Output only. The time the policy was created. For singleton
-	// policies (such as the `default` policy), this is the first touch of the
-	// policy.
-	CreateTime string `json:"createTime,omitempty"`
-	// Etag: An opaque tag indicating the current version of the policy, used for
-	// concurrency control.
-	Etag string `json:"etag,omitempty"`
-	// McpEnableRules: McpEnableRules contains MCP enablement related rules.
-	McpEnableRules []*McpEnableRule `json:"mcpEnableRules,omitempty"`
-	// Name: Output only. The resource name of the policy. Only the `default`
-	// policy is supported. We allow the following formats:
-	// `projects/{PROJECT_NUMBER}/mcpPolicies/default`,
-	// `projects/{PROJECT_ID}/mcpPolicies/default`,
-	// `folders/{FOLDER_ID}/mcpPolicies/default`,
-	// `organizations/{ORG_ID}/mcpPolicies/default`.
-	Name string `json:"name,omitempty"`
-	// UpdateTime: Output only. The time the policy was last updated.
-	UpdateTime string `json:"updateTime,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "CreateTime") to
-	// unconditionally include in API requests. By default, fields with empty or
-	// default values are omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
-	// details.
-	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "CreateTime") to include in API
-	// requests with the JSON null value. By default, fields with empty values are
-	// omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
-	NullFields []string `json:"-"`
-}
-
-func (s McpPolicy) MarshalJSON() ([]byte, error) {
-	type NoMethod McpPolicy
-	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
-}
-
-// McpService: McpService contains the service names that are enabled for MCP.
-type McpService struct {
-	// Service: The names of the services that are enabled for MCP. Example:
-	// `services/library-example.googleapis.com`
-	Service string `json:"service,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "Service") to unconditionally
-	// include in API requests. By default, fields with empty or default values are
-	// omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
-	// details.
-	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "Service") to include in API
-	// requests with the JSON null value. By default, fields with empty values are
-	// omitted from API requests. See
-	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
-	NullFields []string `json:"-"`
-}
-
-func (s McpService) MarshalJSON() ([]byte, error) {
-	type NoMethod McpService
-	return gensupport.MarshalJSON(NoMethod(s), s.ForceSendFields, s.NullFields)
 }
 
 // Method: Method represents a method of an API interface. New usages of this
@@ -4139,23 +4318,35 @@ func (s MetricDescriptorMetadata) MarshalJSON() ([]byte, error) {
 // MetricRule: Bind API methods to metrics. Binding a method to a metric causes
 // that metric's configured quota behaviors to apply to the method call.
 type MetricRule struct {
+	// AgenticMetricCosts: Optional. Metrics to update when the selected methods
+	// are called, and the associated cost applied to each metric, iff the source
+	// of the call is an agent. The key of the map is the metric name, and the
+	// values are the amount increased for the metric against which the quota
+	// limits are defined. The value must not be negative.
+	AgenticMetricCosts map[string]string `json:"agenticMetricCosts,omitempty"`
 	// MetricCosts: Metrics to update when the selected methods are called, and the
 	// associated cost applied to each metric. The key of the map is the metric
 	// name, and the values are the amount increased for the metric against which
 	// the quota limits are defined. The value must not be negative.
 	MetricCosts map[string]string `json:"metricCosts,omitempty"`
+	// NonagenticMetricCosts: Optional. Metrics to update when the selected methods
+	// are called, and the associated cost applied to each metric, iff the source
+	// of the call is not an agent. The key of the map is the metric name, and the
+	// values are the amount increased for the metric against which the quota
+	// limits are defined. The value must not be negative.
+	NonagenticMetricCosts map[string]string `json:"nonagenticMetricCosts,omitempty"`
 	// Selector: Selects the methods to which this rule applies. Refer to selector
 	// for syntax details.
 	Selector string `json:"selector,omitempty"`
-	// ForceSendFields is a list of field names (e.g. "MetricCosts") to
+	// ForceSendFields is a list of field names (e.g. "AgenticMetricCosts") to
 	// unconditionally include in API requests. By default, fields with empty or
 	// default values are omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-ForceSendFields for more
 	// details.
 	ForceSendFields []string `json:"-"`
-	// NullFields is a list of field names (e.g. "MetricCosts") to include in API
-	// requests with the JSON null value. By default, fields with empty values are
-	// omitted from API requests. See
+	// NullFields is a list of field names (e.g. "AgenticMetricCosts") to include
+	// in API requests with the JSON null value. By default, fields with empty
+	// values are omitted from API requests. See
 	// https://pkg.go.dev/google.golang.org/api#hdr-NullFields for more details.
 	NullFields []string `json:"-"`
 }
@@ -4746,6 +4937,7 @@ type Publishing struct {
 	//   "SHOPPING" - Shopping Org.
 	//   "GEO" - Geo Org.
 	//   "GENERATIVE_AI" - Generative AI - https://developers.generativeai.google
+	//   "HEALTH" - Health Org.
 	Organization string `json:"organization,omitempty"`
 	// ProtoReferenceDocumentationUri: Optional link to proto reference
 	// documentation. Example:
@@ -4938,6 +5130,18 @@ type QuotaLimit struct {
 	// unique within the service. The name can only include alphanumeric characters
 	// as well as '-'. The maximum length of the limit name is 64 characters.
 	Name string `json:"name,omitempty"`
+	// TrafficSource: Optional. This is only informational, the logic to allocate
+	// the quota to the correct metric (such as in `metric_rules`) should identify
+	// which quota metrics to allocate to.
+	//
+	// Possible values:
+	//   "TRAFFIC_SOURCE_UNSPECIFIED" - This quota limit applies to all traffic.
+	// This is the default value.
+	//   "TRAFFIC_SOURCE_NONAGENTIC" - This quota limit applies to traffic not
+	// recognized as agentic.
+	//   "TRAFFIC_SOURCE_AGENTIC" - This quota limit applies to only agentic
+	// traffic.
+	TrafficSource string `json:"trafficSource,omitempty"`
 	// Unit: Specify the unit of the quota limit. It uses the same syntax as
 	// MetricDescriptor.unit. The supported unit kinds are determined by the quota
 	// backend system. Here are some examples: * "1/min/{project}" for quota per
@@ -5037,7 +5241,8 @@ type RemoveEnableRulesResponse struct {
 	// `folders/12345/consumerPolicies/default`, or
 	// `organizations/12345/consumerPolicies/default`.
 	Parent string `json:"parent,omitempty"`
-	// RemovedValues: The values removed from the parent consumer policy.
+	// RemovedValues: Deprecated: This field is no longer populated. Use
+	// GetConsumerPolicy to verify the remaining enabled values.
 	RemovedValues []string `json:"removedValues,omitempty"`
 	// ForceSendFields is a list of field names (e.g. "Parent") to unconditionally
 	// include in API requests. By default, fields with empty or default values are
@@ -5103,7 +5308,8 @@ func (s RubySettings) MarshalJSON() ([]byte, error) {
 }
 
 // SelectiveGapicGeneration: This message is used to configure the generation
-// of a subset of the RPCs in a service for client libraries.
+// of a subset of the RPCs in a service for client libraries. Note: This
+// feature should not be used in most cases.
 type SelectiveGapicGeneration struct {
 	// GenerateOmittedAsInternal: Setting this to true indicates to the client
 	// generators that methods that would be excluded from the generation should
@@ -5489,10 +5695,6 @@ type UpdateConsumerPolicyMetadata struct {
 type UpdateContentSecurityPolicyMetadata struct {
 }
 
-// UpdateMcpPolicyMetadata: Metadata for the `UpdateMcpPolicy` method.
-type UpdateMcpPolicyMetadata struct {
-}
-
 // Usage: Configuration controlling usage of a service.
 type Usage struct {
 	// ProducerNotificationChannel: The full resource name of a channel used for
@@ -5534,7 +5736,7 @@ func (s Usage) MarshalJSON() ([]byte, error) {
 
 // UsageRule: Usage configuration rules for the service.
 type UsageRule struct {
-	// AllowUnregisteredCalls:  Use this rule to configure unregistered calls for
+	// AllowUnregisteredCalls: Use this rule to configure unregistered calls for
 	// the service. Unregistered calls are calls that do not contain consumer
 	// project identity. (Example: calls that do not contain an API key). WARNING:
 	// By default, API methods do not allow unregistered calls, and each method
@@ -5722,9 +5924,9 @@ func (c *OperationsListCall) PageToken(pageToken string) *OperationsListCall {
 // ReturnPartialSuccess sets the optional parameter "returnPartialSuccess":
 // When set to `true`, operations that are reachable are returned as normal,
 // and those that are unreachable are returned in the
-// [ListOperationsResponse.unreachable] field. This can only be `true` when
-// reading across collections e.g. when `parent` is set to
-// "projects/example/locations/-". This field is not by default supported and
+// ListOperationsResponse.unreachable field. This can only be `true` when
+// reading across collections. For example, when `parent` is set to
+// "projects/example/locations/-". This field is not supported by default and
 // will result in an `UNIMPLEMENTED` error if set unless explicitly documented
 // otherwise in service or product specific documentation.
 func (c *OperationsListCall) ReturnPartialSuccess(returnPartialSuccess bool) *OperationsListCall {

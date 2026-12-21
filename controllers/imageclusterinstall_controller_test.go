@@ -3130,7 +3130,7 @@ var _ = Describe("handleFinalizer", func() {
 		}
 		Expect(c.Create(ctx, clusterInstall)).To(Succeed())
 		res, stop, err := r.handleFinalizer(ctx, r.Log, clusterInstall)
-		Expect(res).To(Equal(ctrl.Result{Requeue: true}))
+		Expect(res).To(Equal(ctrl.Result{RequeueAfter: time.Second}))
 		Expect(stop).To(BeTrue())
 		Expect(err).ToNot(HaveOccurred())
 

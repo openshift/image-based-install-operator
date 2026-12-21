@@ -27,6 +27,8 @@ import (
 	"github.com/openshift/installer/pkg/types/dns"
 )
 
+const defaultInternalLBIPAddress = "10.0.0.100"
+
 // GenerateClusterAssets generates the manifests for the cluster-api.
 func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID *installconfig.ClusterID) (*capiutils.GenerateClusterAssetsOutput, error) {
 	manifests := []*asset.RuntimeFile{}
@@ -53,6 +55,7 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 			Source:           ptr.To("*"),
 			Destination:      ptr.To("*"),
 			Action:           capz.SecurityRuleActionAllow,
+			Description:      "API server Inbound Rule",
 		},
 		{
 			Name:             "ssh_in",
@@ -64,6 +67,19 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 			Source:           ptr.To("*"),
 			Destination:      ptr.To("*"),
 			Action:           capz.SecurityRuleActionAllow,
+			Description:      "SSH Inbound Rule",
+		},
+		{
+			Name:             "konnectivity_in",
+			Protocol:         capz.SecurityGroupProtocolTCP,
+			Direction:        capz.SecurityRuleDirectionInbound,
+			Priority:         230,
+			SourcePorts:      ptr.To("*"),
+			DestinationPorts: ptr.To("8091"),
+			Source:           ptr.To("*"),
+			Destination:      ptr.To("*"),
+			Action:           capz.SecurityRuleActionAllow,
+			Description:      "Konnectivity Inbound Rule",
 		},
 	}
 
@@ -82,6 +98,7 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 				Destination:      ptr.To("*"),
 				Priority:         securityRulePriority,
 				Action:           capz.SecurityRuleActionAllow,
+				Description:      "API server inbound rule",
 			})
 			securityRulePriority += 10
 
@@ -95,6 +112,21 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 				Destination:      ptr.To("*"),
 				Priority:         securityRulePriority,
 				Action:           capz.SecurityRuleActionAllow,
+				Description:      "SSH inbound rule",
+			})
+			securityRulePriority += 10
+
+			securityRules = append(securityRules, capz.SecurityRule{
+				Name:             fmt.Sprintf("konnectivity_in_ipv4_%02d", i),
+				Protocol:         capz.SecurityGroupProtocolTCP,
+				Direction:        capz.SecurityRuleDirectionInbound,
+				SourcePorts:      ptr.To("*"),
+				DestinationPorts: ptr.To("8091"),
+				Source:           ptr.To(addressFamilySubnets.GetIPv4Subnets()[i].String()),
+				Destination:      ptr.To("*"),
+				Priority:         securityRulePriority,
+				Action:           capz.SecurityRuleActionAllow,
+				Description:      "Konnectivity inbound rule",
 			})
 			securityRulePriority += 10
 		}
@@ -111,6 +143,7 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 				Destination:      ptr.To("*"),
 				Priority:         securityRulePriority,
 				Action:           capz.SecurityRuleActionAllow,
+				Description:      "API server inbound rule",
 			})
 			securityRulePriority += 10
 
@@ -124,6 +157,21 @@ func GenerateClusterAssets(installConfig *installconfig.InstallConfig, clusterID
 				Destination:      ptr.To("*"),
 				Priority:         securityRulePriority,
 				Action:           capz.SecurityRuleActionAllow,
+				Description:      "SSH inbound rule",
+			})
+			securityRulePriority += 10
+
+			securityRules = append(securityRules, capz.SecurityRule{
+				Name:             fmt.Sprintf("konnectivity_in_ipv6_%02d", i),
+				Protocol:         capz.SecurityGroupProtocolTCP,
+				Direction:        capz.SecurityRuleDirectionInbound,
+				SourcePorts:      ptr.To("*"),
+				DestinationPorts: ptr.To("8091"),
+				Source:           ptr.To(addressFamilySubnets.GetIPv6Subnets()[i].String()),
+				Destination:      ptr.To("*"),
+				Priority:         securityRulePriority,
+				Action:           capz.SecurityRuleActionAllow,
+				Description:      "Konnectivity inbound rule",
 			})
 			securityRulePriority += 10
 		}
@@ -568,7 +616,7 @@ func getSubnetSpec(installConfig *installconfig.InstallConfig, controlPlaneSubne
 }
 
 func getLBIP(subnets []*net.IPNet, installConfig *installconfig.InstallConfig) (string, error) {
-	lbip := capz.DefaultInternalLBIPAddress
+	lbip := defaultInternalLBIPAddress
 	lbip = getIPWithinCIDR(subnets, lbip)
 
 	var controlPlaneSub string
@@ -710,6 +758,9 @@ func getIPWithinCIDR(subnets []*net.IPNet, ip string) string {
 	return ipSubnets.String()
 }
 
+// getNextAvailableIPForLoadBalancer returns the next available IP address
+// for the internal load balancer, based on the control plane subnet's
+// address prefixes and the existing load balancer IP.
 func getNextAvailableIPForLoadBalancer(ctx context.Context, installConfig *installconfig.InstallConfig, cidrs []ipnet.IPNet, lbip string) (string, error) {
 	client, err := installConfig.Azure.Client()
 	if err != nil {
@@ -733,7 +784,7 @@ func getNextAvailableIPForLoadBalancer(ctx context.Context, installConfig *insta
 			return "", fmt.Errorf("failed to get control plane subnet: %w", err)
 		}
 		if controlPlane.AddressPrefix == nil && controlPlane.AddressPrefixes == nil {
-			return "", fmt.Errorf("failed to get control plane subnet addresses: %w", err)
+			return "", errors.New("failed to get control plane subnet addresses")
 		}
 		prefixes := []*ipnet.IPNet{}
 		if controlPlane.AddressPrefixes != nil {

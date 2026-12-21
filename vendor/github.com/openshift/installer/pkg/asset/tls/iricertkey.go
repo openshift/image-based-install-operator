@@ -6,13 +6,13 @@ import (
 	"crypto/x509/pkix"
 	"net"
 
-	features "github.com/openshift/api/features"
 	"github.com/openshift/installer/pkg/asset"
 	"github.com/openshift/installer/pkg/asset/installconfig"
 	"github.com/openshift/installer/pkg/asset/templates/content/manifests"
 	baremetaltypes "github.com/openshift/installer/pkg/types/baremetal"
 	nutanixtypes "github.com/openshift/installer/pkg/types/nutanix"
 	vspheretypes "github.com/openshift/installer/pkg/types/vsphere"
+	libpki "github.com/openshift/library-go/pkg/pki"
 )
 
 // IRICertKey is the asset that generates the InternalReleaseImage registry key/cert pair.
@@ -30,6 +30,7 @@ func (a *IRICertKey) Dependencies() []asset.Asset {
 		&RootCA{},
 		&installconfig.InstallConfig{},
 		&manifests.InternalReleaseImage{},
+		&SignerKeyParams{},
 	}
 }
 
@@ -38,11 +39,8 @@ func (a *IRICertKey) Generate(ctx context.Context, dependencies asset.Parents) e
 	ca := &RootCA{}
 	installConfig := &installconfig.InstallConfig{}
 	iri := &manifests.InternalReleaseImage{}
-	dependencies.Get(ca, installConfig, iri)
-
-	if !installConfig.Config.Enabled(features.FeatureGateNoRegistryClusterInstall) {
-		return nil
-	}
+	pkiCfg := &SignerKeyParams{}
+	dependencies.Get(ca, installConfig, iri, pkiCfg)
 
 	// Skip if InternalReleaseImage manifest wasn't found.
 	if len(iri.FileList) == 0 {
@@ -50,12 +48,6 @@ func (a *IRICertKey) Generate(ctx context.Context, dependencies asset.Parents) e
 	}
 
 	apiInt := internalAPIAddress(installConfig.Config)
-
-	cfg := &CertCfg{
-		Subject:      pkix.Name{CommonName: "system:internal-release-image"},
-		ExtKeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		Validity:     ValidityTenYears(),
-	}
 
 	var vips []string
 	switch installConfig.Config.Platform.Name() {
@@ -67,14 +59,49 @@ func (a *IRICertKey) Generate(ctx context.Context, dependencies asset.Parents) e
 		vips = installConfig.Config.VSphere.APIVIPs
 	}
 
+	localIPs := []string{
+		"127.0.0.1",
+		"::1",
+	}
+
+	if !pkiCfg.ConfigurablePKIEnabled {
+		cfg := &CertCfg{
+			Subject:      pkix.Name{CommonName: "system:internal-release-image"},
+			KeyUsages:    x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+			ExtKeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			Validity:     ValidityTenYears(),
+		}
+		cfg.IPAddresses = []net.IP{}
+		cfg.DNSNames = []string{
+			"localhost",
+			apiInt,
+		}
+		for _, vip := range vips {
+			cfg.IPAddresses = append(cfg.IPAddresses, net.ParseIP(vip))
+			cfg.DNSNames = append(cfg.DNSNames, vip)
+		}
+		for _, i := range localIPs {
+			if ip := net.ParseIP(i); ip != nil {
+				cfg.IPAddresses = append(cfg.IPAddresses, ip)
+			}
+		}
+		return a.SignedCertKey.Generate(ctx, cfg, ca, "internal-release-image", DoNotAppendParent, nil)
+	}
+
+	keyGen, err := pkiCfg.ResolveKeyGen(libpki.CertificateTypeServing, "installer.internal-release-image-serving")
+	if err != nil {
+		return err
+	}
+	cfg := &CertCfg{
+		Subject:      pkix.Name{CommonName: "system:internal-release-image"},
+		ExtKeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		Validity:     ValidityTenYears(),
+		CertType:     libpki.CertificateTypeServing,
+	}
 	cfg.IPAddresses = []net.IP{}
 	cfg.DNSNames = []string{
 		"localhost",
 		apiInt,
-	}
-	localIPs := []string{
-		"127.0.0.1",
-		"::1",
 	}
 	for _, vip := range vips {
 		cfg.IPAddresses = append(cfg.IPAddresses, net.ParseIP(vip))
@@ -85,8 +112,7 @@ func (a *IRICertKey) Generate(ctx context.Context, dependencies asset.Parents) e
 			cfg.IPAddresses = append(cfg.IPAddresses, ip)
 		}
 	}
-
-	return a.SignedCertKey.Generate(ctx, cfg, ca, "internal-release-image", DoNotAppendParent)
+	return a.SignedCertKey.Generate(ctx, cfg, ca, "internal-release-image", DoNotAppendParent, keyGen)
 }
 
 // Name returns the human-friendly name of the asset.

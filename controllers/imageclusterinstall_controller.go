@@ -1411,9 +1411,9 @@ func (r *ImageClusterInstallReconciler) handleFinalizer(ctx context.Context, log
 		if controllerutil.AddFinalizer(ici, clusterInstallFinalizerName) {
 			// update and requeue if the finalizer was added
 			if err := r.Patch(ctx, ici, patch); err != nil {
-				return ctrl.Result{Requeue: true}, true, fmt.Errorf("failed to add the finalizer: %w", err)
+				return ctrl.Result{}, true, fmt.Errorf("failed to add the finalizer: %w", err)
 			}
-			return ctrl.Result{Requeue: true}, true, nil
+			return ctrl.Result{RequeueAfter: time.Second}, true, nil
 		}
 		return ctrl.Result{}, false, nil
 	}

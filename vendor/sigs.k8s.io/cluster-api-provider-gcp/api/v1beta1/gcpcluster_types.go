@@ -18,7 +18,7 @@ package v1beta1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
+	clusterv1beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
 )
 
 const (
@@ -37,7 +37,7 @@ type GCPClusterSpec struct {
 
 	// ControlPlaneEndpoint represents the endpoint used to communicate with the control plane.
 	// +optional
-	ControlPlaneEndpoint clusterv1.APIEndpoint `json:"controlPlaneEndpoint"`
+	ControlPlaneEndpoint clusterv1beta1.APIEndpoint `json:"controlPlaneEndpoint"`
 
 	// NetworkSpec encapsulates all things related to GCP network.
 	// +optional
@@ -62,6 +62,8 @@ type GCPClusterSpec struct {
 
 	// CredentialsRef is a reference to a Secret that contains the credentials to use for provisioning this cluster. If not
 	// supplied then the credentials of the controller will be used.
+	// When creating a new GCP client, the controller will try to extract the type
+	// of credential from the JSON data, and it will request a client for the specific credential type.
 	// +optional
 	CredentialsRef *ObjectReference `json:"credentialsRef,omitempty"`
 
@@ -77,10 +79,10 @@ type GCPClusterSpec struct {
 
 // GCPClusterStatus defines the observed state of GCPCluster.
 type GCPClusterStatus struct {
-	FailureDomains clusterv1.FailureDomains `json:"failureDomains,omitempty"`
-	Network        Network                  `json:"network,omitempty"`
+	FailureDomains clusterv1beta1.FailureDomains `json:"failureDomains,omitempty"`
+	Network        Network                       `json:"network,omitempty"`
 
-	// Bastion Instance `json:"bastion,omitempty"`
+	// Ready denotes that the cluster infrastructure is ready.
 	Ready bool `json:"ready"`
 }
 
@@ -89,7 +91,7 @@ type GCPClusterStatus struct {
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Cluster",type="string",JSONPath=".metadata.labels.cluster\\.x-k8s\\.io/cluster-name",description="Cluster to which this GCPCluster belongs"
-// +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.ready",description="Cluster infrastructure is ready for GCE instances"
+// +kubebuilder:printcolumn:name="Ready",type="boolean",JSONPath=".status.ready",description="Cluster infrastructure is ready for GCE instances"
 // +kubebuilder:printcolumn:name="Network",type="string",JSONPath=".spec.network.name",description="GCP network the cluster is using"
 // +kubebuilder:printcolumn:name="Endpoint",type="string",JSONPath=".status.apiEndpoints[0]",description="API Endpoint",priority=1
 
@@ -112,5 +114,5 @@ type GCPClusterList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&GCPCluster{}, &GCPClusterList{})
+	objectTypes = append(objectTypes, &GCPCluster{}, &GCPClusterList{})
 }

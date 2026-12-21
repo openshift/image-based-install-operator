@@ -35,7 +35,6 @@ type IBMCloudCredsSecretData struct {
 // OpenStackCredsSecretData holds encoded credentials and is used to generate cloud-creds secret
 type OpenStackCredsSecretData struct {
 	Base64encodeCloudsYAML string
-	Base64encodeCloudsConf string
 	Base64encodeCACert     string
 }
 
@@ -67,6 +66,7 @@ type cloudCredsSecretData struct {
 
 type bootkubeTemplateData struct {
 	CVOCapabilities            *types.Capabilities
+	CVOChannel                 string
 	CVOClusterID               string
 	EtcdCaBundle               string
 	EtcdMetricCaCert           string
@@ -78,7 +78,6 @@ type bootkubeTemplateData struct {
 	EtcdSignerClientCert       string
 	EtcdSignerClientKey        string
 	EtcdSignerKey              string
-	IsSCOS                     bool
 	IsOKD                      bool
 	McsTLSCert                 string
 	McsTLSKey                  string

@@ -14,6 +14,8 @@ import (
 	"github.com/gophercloud/utils/v2/openstack/clientconfig"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/yaml"
 
@@ -25,7 +27,6 @@ import (
 	"github.com/openshift/installer/pkg/asset/installconfig/ovirt"
 	"github.com/openshift/installer/pkg/asset/machines"
 	osmachine "github.com/openshift/installer/pkg/asset/machines/openstack"
-	openstackmanifests "github.com/openshift/installer/pkg/asset/manifests/openstack"
 	"github.com/openshift/installer/pkg/asset/openshiftinstall"
 	"github.com/openshift/installer/pkg/asset/password"
 	"github.com/openshift/installer/pkg/asset/rhcos"
@@ -77,6 +78,7 @@ func (o *Openshift) Dependencies() []asset.Asset {
 		new(rhcos.Image),
 		&openshift.AzureCloudProviderSecret{},
 		&OSImageStream{},
+		&ImageRegistryConfig{},
 	}
 }
 
@@ -89,7 +91,8 @@ func (o *Openshift) Generate(ctx context.Context, dependencies asset.Parents) er
 	kubeadminPassword := &password.KubeadminPassword{}
 	openshiftInstall := &openshiftinstall.Config{}
 	featureGate := &FeatureGate{}
-	dependencies.Get(installConfig, kubeadminPassword, clusterID, openshiftInstall, featureGate)
+	imageRegistryConfig := &ImageRegistryConfig{}
+	dependencies.Get(installConfig, kubeadminPassword, clusterID, openshiftInstall, featureGate, imageRegistryConfig)
 	var cloudCreds cloudCredsSecretData
 	platform := installConfig.Config.Platform.Name()
 	switch platform {
@@ -196,18 +199,11 @@ func (o *Openshift) Generate(ctx context.Context, dependencies asset.Parents) er
 			return err
 		}
 
-		cloudProviderConf, err := openstackmanifests.CloudProviderConfigSecret(cloud)
-		if err != nil {
-			return err
-		}
-
 		credsEncoded := base64.StdEncoding.EncodeToString(marshalled)
-		cloudProviderConfEncoded := base64.StdEncoding.EncodeToString(cloudProviderConf)
 		caCertEncoded := base64.StdEncoding.EncodeToString(caCert)
 		cloudCreds = cloudCredsSecretData{
 			OpenStack: &OpenStackCredsSecretData{
 				Base64encodeCloudsYAML: credsEncoded,
-				Base64encodeCloudsConf: cloudProviderConfEncoded,
 				Base64encodeCACert:     caCertEncoded,
 			},
 		}
@@ -215,10 +211,14 @@ func (o *Openshift) Generate(ctx context.Context, dependencies asset.Parents) er
 		vsphereCredList := make([]*VSphereCredsSecretData, 0)
 
 		for _, vCenter := range installConfig.Config.VSphere.VCenters {
+			credentials, err := installConfig.Config.VSphere.CredentialsForVCenter(vCenter.Server)
+			if err != nil {
+				return err
+			}
 			vsphereCred := VSphereCredsSecretData{
 				VCenter:              vCenter.Server,
-				Base64encodeUsername: base64.StdEncoding.EncodeToString([]byte(vCenter.Username)),
-				Base64encodePassword: base64.StdEncoding.EncodeToString([]byte(vCenter.Password)),
+				Base64encodeUsername: base64.StdEncoding.EncodeToString([]byte(credentials.User)),
+				Base64encodePassword: base64.StdEncoding.EncodeToString([]byte(credentials.Password)),
 			}
 			vsphereCredList = append(vsphereCredList, &vsphereCred)
 		}
@@ -279,6 +279,18 @@ func (o *Openshift) Generate(ctx context.Context, dependencies asset.Parents) er
 	case awstypes.Name, openstacktypes.Name, powervctypes.Name, vspheretypes.Name, azuretypes.Name, gcptypes.Name, ibmcloudtypes.Name, ovirttypes.Name:
 		if installConfig.Config.CredentialsMode != types.ManualCredentialsMode {
 			assetData["99_cloud-creds-secret.yaml"] = applyTemplateData(cloudCredsSecret.Files()[0].Data, templateData)
+		} else if platform == vspheretypes.Name && installConfig.Config.VSphere.CredentialType == vspheretypes.CredentialTypeComponentScoped {
+			secrets, err := manualVSphereCredentialSecrets(installConfig.Config.VSphere)
+			if err != nil {
+				return err
+			}
+			for filename, secret := range secrets {
+				data, err := yaml.Marshal(secret)
+				if err != nil {
+					return errors.Wrapf(err, "failed to marshal %s", filename)
+				}
+				assetData[filename] = data
+			}
 		}
 		assetData["99_role-cloud-creds-secret-reader.yaml"] = applyTemplateData(roleCloudCredsSecretReader.Files()[0].Data, templateData)
 	case baremetaltypes.Name:
@@ -303,10 +315,61 @@ func (o *Openshift) Generate(ctx context.Context, dependencies asset.Parents) er
 	o.FileList = append(o.FileList, openshiftInstall.Files()...)
 	o.FileList = append(o.FileList, featureGate.Files()...)
 	o.FileList = append(o.FileList, osImageStream.Files()...)
+	o.FileList = append(o.FileList, imageRegistryConfig.Files()...)
 
 	asset.SortFiles(o.FileList)
 
 	return nil
+}
+
+func manualVSphereCredentialSecrets(platform *vspheretypes.Platform) (map[string]*corev1.Secret, error) {
+	secrets := map[string]*corev1.Secret{
+		"99_vsphere-machine-api-credentials.yaml": {
+			ObjectMeta: metav1.ObjectMeta{Name: "vsphere-cloud-credentials", Namespace: "openshift-machine-api"},
+			Data:       map[string][]byte{},
+		},
+		"99_vsphere-machine-config-operator-credentials.yaml": {
+			ObjectMeta: metav1.ObjectMeta{Name: "vsphere-cloud-credentials", Namespace: "openshift-machine-config-operator"},
+			Data:       map[string][]byte{},
+		},
+		"99_vsphere-csi-credentials.yaml": {
+			ObjectMeta: metav1.ObjectMeta{Name: "vmware-vsphere-cloud-credentials", Namespace: "openshift-cluster-csi-drivers"},
+			Data:       map[string][]byte{},
+		},
+		"99_vsphere-cloud-controller-credentials.yaml": {
+			ObjectMeta: metav1.ObjectMeta{Name: "vsphere-cloud-credentials", Namespace: "openshift-cloud-controller-manager"},
+			Data:       map[string][]byte{},
+		},
+		"99_vsphere-problem-detector-credentials.yaml": {
+			ObjectMeta: metav1.ObjectMeta{Name: "vsphere-cloud-credentials", Namespace: "openshift-cluster-storage-operator"},
+			Data:       map[string][]byte{},
+		},
+	}
+
+	for _, vcenter := range platform.VCenters {
+		if vcenter.ComponentCredentials == nil {
+			return nil, errors.Errorf("vcenter %s is missing componentCredentials", vcenter.Server)
+		}
+		credentials := map[string]vspheretypes.Credential{
+			"99_vsphere-machine-api-credentials.yaml":             vcenter.ComponentCredentials.MachineManagement,
+			"99_vsphere-machine-config-operator-credentials.yaml": vcenter.ComponentCredentials.MachineManagement,
+			"99_vsphere-csi-credentials.yaml":                     vcenter.ComponentCredentials.Storage,
+			"99_vsphere-cloud-controller-credentials.yaml":        vcenter.ComponentCredentials.CloudControllerManager,
+			"99_vsphere-problem-detector-credentials.yaml":        vcenter.ComponentCredentials.VSphereProblemDetector,
+		}
+		for filename, credential := range credentials {
+			if credential.User == "" || credential.Password == "" {
+				return nil, errors.Errorf("vcenter %s has incomplete credentials for %s", vcenter.Server, filename)
+			}
+			secrets[filename].Data[vcenter.Server+".username"] = []byte(credential.User)
+			secrets[filename].Data[vcenter.Server+".password"] = []byte(credential.Password)
+		}
+	}
+	for _, secret := range secrets {
+		secret.TypeMeta = metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"}
+		secret.Type = corev1.SecretTypeOpaque
+	}
+	return secrets, nil
 }
 
 // Files returns the files generated by the asset.

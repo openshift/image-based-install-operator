@@ -10,6 +10,7 @@ import (
 	machineapi "github.com/openshift/api/machine/v1beta1"
 	"github.com/openshift/installer/pkg/types"
 	"github.com/openshift/installer/pkg/types/powervs"
+	"github.com/openshift/installer/pkg/utils"
 )
 
 // MachineSets returns a list of machinesets for a machinepool.
@@ -23,8 +24,10 @@ func MachineSets(clusterID string, config *types.InstallConfig, pool *types.Mach
 
 	platform := config.Platform.PowerVS
 	mpool := pool.Platform.PowerVS
-	var network string
-	image := fmt.Sprintf("rhcos-%s", clusterID)
+	network := networkName(clusterID, platform)
+	// When osImage is specified in the install-config, the image is imported into the
+	// workspace; otherwise a stock catalog image derived from osImageStream is used.
+	image := ImageName(clusterID, config)
 
 	total := int32(0)
 	if pool.Replicas != nil {
@@ -74,6 +77,7 @@ func MachineSets(clusterID string, config *types.InstallConfig, pool *types.Mach
 			},
 		},
 	}
+	utils.SetMachineSetOSStreamLabels(mset, config)
 	machinesets = append(machinesets, mset)
 
 	return machinesets, nil

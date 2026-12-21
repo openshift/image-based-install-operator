@@ -7,13 +7,14 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
-	capibm "sigs.k8s.io/cluster-api-provider-ibmcloud/api/v1beta2"
+	capibm "sigs.k8s.io/cluster-api-provider-ibmcloud/api/powervs/v1beta3"
 	capi "sigs.k8s.io/cluster-api/api/core/v1beta1" //nolint:staticcheck //CORS-3563
 
 	"github.com/openshift/installer/pkg/asset"
 	"github.com/openshift/installer/pkg/asset/manifests/capiutils"
 	"github.com/openshift/installer/pkg/types"
 	"github.com/openshift/installer/pkg/types/powervs"
+	"github.com/openshift/installer/pkg/utils"
 )
 
 // GenerateMachines returns manifests and runtime objects to provision the control plane (including bootstrap, if applicable) nodes using CAPI.
@@ -28,35 +29,36 @@ func GenerateMachines(clusterID string, ic *types.InstallConfig, pool *types.Mac
 		total = *pool.Replicas
 	}
 
+	// When osImage is specified in the install-config, the image is imported by the
+	// IBMPowerVSImage resource; otherwise a stock catalog image derived from osImageStream is used.
+	image := ImageName(clusterID, ic)
+	usingOSImage := ic.PowerVS.OSImage != ""
+
 	var (
 		result         []*asset.RuntimeFile
-		image          string
-		service        capibm.IBMPowerVSResourceReference
+		service        capibm.ResourceIdentifier
 		name           string
 		powerVSMachine *capibm.IBMPowerVSMachine
 		dataSecret     string
 		machine        *capi.Machine
 	)
 
-	// Note: This will be created later
-	image = fmt.Sprintf("rhcos-%s", clusterID)
-
 	if ic.PowerVS.ServiceInstanceGUID == "" {
 		serviceName := fmt.Sprintf("%s-power-iaas", clusterID)
 
-		service = capibm.IBMPowerVSResourceReference{
-			Name: &serviceName,
+		service = capibm.ResourceIdentifier{
+			Name: serviceName,
 		}
 	} else {
-		service = capibm.IBMPowerVSResourceReference{
-			ID: &ic.PowerVS.ServiceInstanceGUID,
+		service = capibm.ResourceIdentifier{
+			ID: ic.PowerVS.ServiceInstanceGUID,
 		}
 	}
 
 	for idx := int64(0); idx < total; idx++ {
 		name = fmt.Sprintf("%s-%s-%d", clusterID, pool.Name, idx)
 
-		powerVSMachine = GenerateMachine(ic, service, mpool, name, image)
+		powerVSMachine = GenerateMachine(ic, service, mpool, name, image, usingOSImage)
 
 		result = append(result, &asset.RuntimeFile{
 			File:   asset.File{Filename: fmt.Sprintf("10_inframachine_%s.yaml", powerVSMachine.Name)},
@@ -64,7 +66,7 @@ func GenerateMachines(clusterID string, ic *types.InstallConfig, pool *types.Mac
 		})
 
 		dataSecret = fmt.Sprintf("%s-%s", clusterID, "master")
-		machine = GenerateCAPIMachine(clusterID, powerVSMachine.Name, dataSecret)
+		machine = GenerateCAPIMachine(clusterID, powerVSMachine.Name, dataSecret, ic)
 
 		result = append(result, &asset.RuntimeFile{
 			File:   asset.File{Filename: fmt.Sprintf("10_machine_%s.yaml", machine.Name)},
@@ -73,7 +75,7 @@ func GenerateMachines(clusterID string, ic *types.InstallConfig, pool *types.Mac
 	}
 
 	name = fmt.Sprintf("%s-bootstrap", clusterID)
-	powerVSMachine = GenerateMachine(ic, service, mpool, name, image)
+	powerVSMachine = GenerateMachine(ic, service, mpool, name, image, usingOSImage)
 	powerVSMachine.Labels["install.openshift.io/bootstrap"] = ""
 
 	result = append(result, &asset.RuntimeFile{
@@ -82,7 +84,7 @@ func GenerateMachines(clusterID string, ic *types.InstallConfig, pool *types.Mac
 	})
 
 	dataSecret = fmt.Sprintf("%s-%s", clusterID, "bootstrap")
-	machine = GenerateCAPIMachine(clusterID, powerVSMachine.Name, dataSecret)
+	machine = GenerateCAPIMachine(clusterID, powerVSMachine.Name, dataSecret, ic)
 	machine.Labels["install.openshift.io/bootstrap"] = ""
 
 	result = append(result, &asset.RuntimeFile{
@@ -94,8 +96,27 @@ func GenerateMachines(clusterID string, ic *types.InstallConfig, pool *types.Mac
 }
 
 // GenerateMachine creates a capibm.IBMPowerVSMachine struct.
-func GenerateMachine(ic *types.InstallConfig, service capibm.IBMPowerVSResourceReference, mpool *powervs.MachinePool, name string, image string) *capibm.IBMPowerVSMachine {
-	return &capibm.IBMPowerVSMachine{
+// When imageIsImport is true (i.e. platform.powervs.osImage is set), the image is the
+// IBMPowerVSImage resource of that name, which imports the image from COS; otherwise the
+// catalog stock-image path is used.
+func GenerateMachine(ic *types.InstallConfig, service capibm.ResourceIdentifier, mpool *powervs.MachinePool, name string, image string, imageIsImport bool) *capibm.IBMPowerVSMachine {
+	var machineImage capibm.IBMPowerVSMachineImage
+	if imageIsImport {
+		machineImage = capibm.IBMPowerVSMachineImage{
+			Type: capibm.ImageSourceTypeImport,
+			Import: capibm.ImageReference{
+				Name: image,
+			},
+		}
+	} else {
+		machineImage = capibm.IBMPowerVSMachineImage{
+			Type: capibm.ImageSourceTypeStockImage,
+			StockImage: capibm.ResourceIdentifier{
+				Name: image,
+			},
+		}
+	}
+	machine := &capibm.IBMPowerVSMachine{
 		TypeMeta: metav1.TypeMeta{
 			APIVersion: capibm.GroupVersion.String(),
 			Kind:       "IBMPowerVSMachine",
@@ -108,23 +129,22 @@ func GenerateMachine(ic *types.InstallConfig, service capibm.IBMPowerVSResourceR
 			},
 		},
 		Spec: capibm.IBMPowerVSMachineSpec{
-			ServiceInstanceID: ic.PowerVS.ServiceInstanceGUID,
-			ServiceInstance:   &service,
-			SSHKey:            "",
-			ImageRef: &v1.LocalObjectReference{
-				Name: image,
-			},
+			Workspace:     service,
+			SSHKey:        "",
+			Image:         machineImage,
 			SystemType:    mpool.SysType,
 			ProcessorType: capibm.PowerVSProcessorType(mpool.ProcType),
 			Processors:    mpool.Processors,
 			MemoryGiB:     mpool.MemoryGiB,
 		},
 	}
+	utils.SetMachineOSStreamLabels(machine, ic)
+	return machine
 }
 
 // GenerateCAPIMachine creates a capi.Machine struct.
-func GenerateCAPIMachine(clusterID string, name string, dataSecret string) *capi.Machine {
-	return &capi.Machine{
+func GenerateCAPIMachine(clusterID, name, dataSecret string, config *types.InstallConfig) *capi.Machine {
+	machine := &capi.Machine{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "Machine",
 			APIVersion: capi.GroupVersion.String(),
@@ -147,4 +167,6 @@ func GenerateCAPIMachine(clusterID string, name string, dataSecret string) *capi
 			},
 		},
 	}
+	utils.SetMachineOSStreamLabels(machine, config)
+	return machine
 }
