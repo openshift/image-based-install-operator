@@ -122,7 +122,7 @@ func main() {
 		WebhookServer: webhook.NewServer(webhook.Options{
 			Port:    9443,
 			CertDir: "/webhook-certs",
-			TLSOpts: []func(*tls.Config){tlsResult.TLSConfig},
+			TLSOpts: []func(*tls.Config){tlsResult.TLSConfig, crtls.SetNextProtos(crtls.HTTP1NextProtos...)},
 		}),
 		Cache: cache.Options{
 			ByObject: map[client.Object]cache.ByObject{
