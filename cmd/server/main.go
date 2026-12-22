@@ -42,9 +42,12 @@ func main() {
 		ConfigsDir: filepath.Join(Options.DataDir, "namespaces"),
 	}
 	http.Handle("/images/", s)
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%s", Options.Port),
 		ReadHeaderTimeout: 5 * time.Second,
+		Protocols:         protocols,
 	}
 
 	go func() {
