@@ -17,7 +17,7 @@ require (
 	github.com/openshift/assisted-service/api v0.0.0
 	github.com/openshift/client-go v0.0.0-20260806041845-b74fb348f1e7
 	github.com/openshift/controller-runtime-common v0.0.0-20260813135806-e1187ec555fc
-	github.com/openshift/hive/apis v0.0.0-20260127213836-e33d70397d57
+	github.com/openshift/hive/apis v0.0.0-20261217225940-3245d3a0d36b
 	github.com/openshift/installer v1.4.22-ec5
 	github.com/openshift/library-go v0.0.0-20260807194649-ee0a87843dda
 	github.com/sirupsen/logrus v1.9.4-0.20230606125235-dd1b4c2e81af
