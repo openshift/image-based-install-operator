@@ -1,0 +1,283 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# Repo-specific CodeRabbit settings. `inheritance: true` merges these on top of
+# the org-wide baseline in https://github.com/openshift/coderabbit; without it
+# this file would replace that baseline entirely.
+#
+# path_instructions are matched by `path`: an entry that reuses a `path` string
+# from the org file replaces the org entry, and any other entry adds to it.
+inheritance: true
+
+tone_instructions: >-
+  Write each comment in one or two short sentences. Start with the problem. No
+  praise or thanks. When you are not sure, ask a question instead of giving an
+  order.
+
+reviews:
+  # Keeps CodeRabbit from adding its own summary to the PR description.
+  high_level_summary: false
+
+  auto_review:
+    # The org default reviews PRs to the default branch only. Backports and CVE
+    # fixes land on the release branches, so review those too. For a PR from a
+    # fork, CodeRabbit reads this file from the PR's target branch, so this only
+    # works on release branches that have their own copy of it.
+    base_branches:
+      - "^backplane-.*$"
+    # Konflux/MintMaker dependency bumps arrive in bursts across every release
+    # branch. They are gated by CI instead.
+    ignore_usernames:
+      - "red-hat-konflux[bot]"
+
+  path_filters:
+    # mockgen output
+    - "!internal/credentials/mock_client.go"
+    - "!internal/installer/mock_installer.go"
+    # Regenerated from rpms.in.yaml
+    - "!rpms.lock.yaml"
+    # Third-party CRDs copied in for the integration test
+    - "!hack/crds/**"
+
+  path_instructions:
+    # The next four replace the org entries with the same `path`. They are
+    # copies, changed only where an org rule does not fit this repo, so check
+    # them against the org file when it changes.
+    - path: "**/{Dockerfile,Containerfile}*"
+      instructions: |
+        Container security:
+        - The ubi9 runtime images are pinned by digest on purpose, and Renovate
+          updates the digests. Do not ask to remove a digest or to use a
+          floating tag instead.
+        - The builder images use a plain tag, and Renovate does not update
+          them. Do not ask to pin them by digest.
+        - Images that are not from Red Hat: pin by digest
+        - Multi-stage builds; no build tools in final image
+        - COPY specific files, not entire context
+        - No secrets in ENV, ARG, or COPY
+        - Read-only rootfs where possible
+        - No package manager cache in final layer
+
+        Dockerfile is the CI/upstream build and Dockerfile.konflux is the
+        product build. When one changes, check whether the same change is
+        needed in the other and flag it if they have drifted. They differ on
+        purpose in image registries, runtime image, labels and the crypto policy
+        setup, but the Go version of the builder images must match.
+    - path: "**/*.go"
+      instructions: |
+        Go security:
+        - Do not flag an ignored error in a _test.go file, or one with a
+          comment that says why it is safe to ignore. Elsewhere, including
+          `_ =`, flag an ignored error only if you can name the wrong behaviour
+          it causes.
+        - database/sql with placeholders; no fmt.Sprintf in queries
+        - Use stdlib crypto/* and golang.org/x/crypto (Go team maintained);
+          avoid third-party crypto libraries
+        - Integer overflow: bounds-check user-supplied sizes
+        - context.Context for cancellation and timeouts
+    - path: "**/{requirements*.txt,Pipfile*,pyproject.toml,package*.json,go.mod,go.sum,Cargo.toml,Gemfile*,pom.xml,build.gradle*}"
+      instructions: |
+        Supply chain security:
+        - New deps: justify need, check license compatibility
+        - Pin exact versions; verify hashes where supported
+        - Flag known CVEs (cross-ref osv.dev)
+        - No yanked versions and no tagged pre-releases (alpha, beta, rc) in
+          production. Do not treat a Go pseudo-version, which ends in a
+          timestamp and a commit hash, as a pre-release. The same goes for
+          github.com/openshift/installer, whose recent versions are all tagged
+          as pre-releases.
+        - SBOM: ensure build produces provenance attestations
+        - Signing: artifacts signed with Sigstore/cosign
+    - path: "**/*.{yaml,yml}"
+      instructions: |
+        This rule does not apply to bundle/ and config/crd/bases/, which are
+        generated and have their own rules below.
+        If this is a Kubernetes/OpenShift manifest or Helm template:
+        - securityContext: runAsNonRoot, readOnlyRootFilesystem,
+          allowPrivilegeEscalation: false
+        - Drop ALL capabilities, add only what is required
+        - Resource limits (cpu, memory) on every container
+        - No hostPID, hostNetwork, hostIPC, privileged: true
+        - NetworkPolicy defined for the namespace, except under hack/, which
+          only sets up test clusters
+        - OpenShift: SCC must be restricted or custom-scoped
+        - Liveness + readiness probes defined
+        - automountServiceAccountToken: false unless needed
+        - RBAC: least privilege; no cluster-admin for workloads
+        - Helm: no .Values interpolation in shell commands
+
+    - path: "{api,internal/webhook}/v1alpha1/*_{types,webhook}.go"
+      instructions: |
+        This is the ImageClusterInstall API, served to existing clusters. The
+        fields are in *_types.go and their validation is in *_webhook.go.
+        - Flag any change that is not backward compatible: a removed or renamed
+          field, a changed JSON tag, a field that becomes required, or
+          validation that is tightened on an existing field.
+        - A change to a field, type, JSON tag, field comment or kubebuilder
+          marker in *_types.go must come with regenerated output in the same
+          PR: config/crd/bases/ (`make manifests`) and bundle/manifests/
+          (`make bundle`). Flag the PR if either is missing. Constants, methods
+          and edits that leave the CRD schema and field descriptions the same do
+          not need this.
+    - path: "config/crd/bases/**"
+      instructions: |
+        Generated by `make manifests` from api/v1alpha1/*_types.go and the hive
+        and openshift/api types it uses. Do not review the schema itself. Only
+        flag a change here that is not explained by a change in the Go types, a
+        dependency bump in go.mod or a tool version bump in the Makefile.
+    - path: "bundle/**"
+      instructions: |
+        Generated by `make bundle` from config/ and the bundle overrides under
+        config/manifests/. Do not review line by line. Only flag a change that
+        is not explained by a change under config/ or api/, a dependency bump in
+        go.mod or a tool version bump in the Makefile.
+    - path: "config/rbac/**"
+      instructions: |
+        Flag every permission that is added or widened (new resources, new
+        verbs, wildcards, cluster scope) and ask for the reason if the PR
+        description does not give one. RBAC changes must also appear in the
+        regenerated ClusterServiceVersion under bundle/manifests/, except for
+        the imageclusterinstall editor and viewer roles, which are not bundled.
+
+    # Scoped to this repo's own Go code. The path differs from the "**/*.go"
+    # entry above on purpose, so both apply.
+    - path: "{api,cmd,controllers,internal}/**/*.go"
+      instructions: |
+        On lines added by this PR, flag comments that only restate what the
+        next line of code does (for example "// Increment counter by 1" or
+        "// Return the result"), boilerplate doc comments on self-explanatory
+        unexported functions, and generic placeholder explanations. Suggest
+        removing them. A comment should explain an edge case or behaviour that
+        is not obvious from the code.
+        Also flag an added comment that:
+        - is longer than two lines. Suggest a version of one line, or two at
+          most. The reason for the change belongs in the commit message.
+        - only makes sense to someone who has seen the PR, the ticket or a
+          review discussion, such as "as discussed" or "fix for the ticket". A
+          Jira key next to a comment that is clear without it is fine.
+        These comment rules do not apply to license headers, package comments,
+        comments that were only moved or re-indented, kubebuilder markers
+        (`// +kubebuilder:...`), doc comments on exported identifiers, or doc
+        comments on the types and fields in api/v1alpha1, which become the CRD
+        field descriptions.
+
+        Flag a new helper or interface in non-test code that exists only so that
+        a test can reach the code.
+
+        Separately, if the PR changes the permissions that the
+        `+kubebuilder:rbac` markers grant in total, flag it unless
+        config/rbac/role.yaml and the ClusterServiceVersion under
+        bundle/manifests/ change too. Moving or reformatting a marker, or
+        removing a duplicate one, does not count.
+    - path: "{api,cmd,controllers,internal}/**/*_test.go"
+      instructions: |
+        For each new test, work out which change to the non-test code would make
+        it fail. Comment only if you cannot name one, and then ask the author.
+        Skip functions that only start the Ginkgo suite.
+        Flag a new test that only covers startup or wiring code, such as main(),
+        flag parsing or manager setup. A test that starts a manager to check
+        behaviour, such as which events trigger a reconcile, is fine.
+    - path: "{api,cmd,controllers,internal,config/manager}/**"
+      instructions: |
+        If the PR adds a command-line flag, environment variable, label,
+        annotation or status condition in non-test code, ask what reads it,
+        unless the code or the PR description already shows that.
+
+  pre_merge_checks:
+    # Built-in check, skipped while the summary above is on. "PR Description
+    # Length" below covers descriptions instead.
+    description:
+      mode: "off"
+    custom_checks:
+      # Three of the org checks for Go e2e tests. This repo has none.
+      - name: "MicroShift Test Compatibility"
+        mode: "off"
+      - name: "Single Node OpenShift (SNO) Test Compatibility"
+        mode: "off"
+      - name: "OTE Binary Stdout Contract"
+        mode: "off"
+
+      - name: "PR Description Length"
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Count the words in the pull request description. Exclude code
+          blocks, URLs and any section that CodeRabbit generated.
+
+          Pass if the count is 150 or fewer.
+
+          Otherwise fail, report the approximate count, and name the parts to
+          cut: background, test logs, measurements, and anything the diff
+          already shows. The description should say what was wrong or missing
+          and what the PR does about it.
+      - name: "Tracked Issue for API and RBAC Changes"
+        mode: warning
+        instructions: |
+          Decide whether this PR changes the operator's API or permissions,
+          and if so whether it is tied to tracked work.
+
+          The check applies when the PR does any of the following:
+          - changes api/v1alpha1/*_types.go, api/v1alpha1/*_webhook.go or
+            internal/webhook/v1alpha1/*_webhook.go in a way that alters the API:
+            a field or type added, removed or renamed, a JSON tag changed,
+            validation or defaulting changed, or a request that is newly
+            accepted or rejected
+          - adds or widens permissions under config/rbac/ (new resources, new
+            verbs, wildcards, cluster scope)
+          - adds a user-visible behaviour, such as a new condition, annotation,
+            label or environment variable that users are expected to set or
+            read
+
+          If none of these apply, pass and say the check does not apply.
+          Comment-only, formatting-only and generated-only changes do not
+          count.
+
+          If the check applies:
+          - Fail if the PR title starts with "NO-ISSUE" or has no Jira key
+            (for example ACM-12345 or MGMT-12345).
+          - If the PR adds new API surface or a new user-visible behaviour
+            (rather than changing or fixing an existing one), also fail unless
+            the description links the design it implements: an
+            openshift/enhancements proposal, or a Jira epic or feature that
+            describes the design. This does not apply to a PR against a
+            backplane-* branch, which only needs the Jira key.
+
+          When failing, name the specific change that triggered the check and
+          say which reference is missing.
+      - name: "Clean Backport"
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          This check applies only when the PR targets a backplane-* branch and
+          its title, description or commits name the PR or commit in this repo
+          that it was backported from, for example "cherry-pick of #865".
+          Otherwise pass and say the check does not apply.
+
+          Compare this PR with the original, or with all of them together if it
+          names several. Fail if this PR makes a change that the original does
+          not, and the description does not explain it. Name that change.
+
+          Do not count line offsets, context lines, small conflict fixes,
+          vendor/, go.mod, go.sum or generated files. Leaving out part of the
+          original, such as its tests, is not a failure.
+
+          If you cannot read the original, the result is inconclusive.
+      - name: "Focused Change Size"
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Judge whether this PR is small and focused enough to review well.
+
+          Count hand-written lines changed (additions plus deletions). Exclude
+          vendor/, bundle/, config/crd/bases/, hack/crds/, go.sum,
+          rpms.lock.yaml, zz_generated* files, mockgen output and *_test.go
+          files.
+
+          Pass if the PR makes one logical change, and either the count is 400
+          or less or the PR description explains why it cannot be split.
+
+          Otherwise fail. A PR that mixes unrelated changes fails at any size,
+          for example a refactor with a behaviour change, or a dependency bump
+          with a feature.
+
+          When failing, state the count and propose a concrete split into
+          smaller PRs.
