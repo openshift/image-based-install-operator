@@ -19,7 +19,7 @@ COPY internal/ internal/
 RUN CGO_ENABLED=1 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -mod=vendor -o build/manager cmd/manager/main.go
 RUN CGO_ENABLED=1 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -mod=vendor -o build/server cmd/server/main.go
 
-FROM registry.redhat.io/ubi9/ubi-minimal-pqc:latest@sha256:0b6361b44b6bd1f700c0d901eac64b3d3de01cd75c3394028745c65efb351685
+FROM registry.redhat.io/ubi9/ubi-minimal-pqc:latest@sha256:61a3ca2522f175febb87ad1845329089cd922fc0034cebb43b957d591deef3fd
 
 ENV SUMMARY="The image-based-install-operator orchestrates image-based cluster installs from a central cluster using declarative APIs" \
     DESCRIPTION="The image-based-install operator creates the configuration ISO for image-based cluster installation and attaches that image to hosts using a BareMetalHost definition"
