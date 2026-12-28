@@ -1,0 +1,16 @@
+# References the host that ibi-test/ibi-test already uses
+apiVersion: extensions.hive.openshift.io/v1alpha1
+kind: ImageClusterInstall
+metadata:
+  name: ibi-test-tenant
+  namespace: ibi-test-tenant
+spec:
+  bareMetalHostRef:
+    name: ostest-extraworker
+    namespace: ibi-test
+  clusterDeploymentRef:
+    name: ibi-test-tenant
+  hostname: ibitenanthost
+  nodeIP: 192.168.111.26
+  imageSetRef:
+    name: 4.14.10

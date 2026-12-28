@@ -1,0 +1,200 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "commitMessagePrefix": "NO-ISSUE: ",
+    "labels": [
+        "lgtm",
+        "approved"
+    ],
+    "baseBranchPatterns": [
+        "main",
+        "backplane-2.6",
+        "backplane-2.8",
+        "backplane-2.9",
+        "backplane-2.10",
+        "backplane-2.11",
+        "backplane-2.17",
+        "backplane-5.0",
+        "backplane-5.1"
+    ],
+    "prHourlyLimit": 10,
+    "prConcurrentLimit": 10,
+    "vulnerabilityAlerts": {
+        "groupName": "security fixes",
+        "groupSlug": "security-fixes",
+        "prConcurrentLimit": 10
+    },
+    "enabledManagers": [
+        "custom.regex",
+        "tekton",
+        "gomod"
+    ],
+    "tekton": {
+        "managerFilePatterns": [
+            "/^.tekton/*/"
+        ]
+    },
+    "gomod": {
+        "postUpdateOptions": [
+            "gomodUpdateImportPaths",
+            "gomodTidy"
+        ],
+        "packageRules": [
+            {
+                "matchManagers": [
+                    "gomod"
+                ],
+                "matchDepTypes": [
+                    "indirect"
+                ],
+                "enabled": false
+            }
+        ]
+    },
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": [
+                "/^Dockerfile$/",
+                "/^Dockerfile\\.konflux$/"
+            ],
+            "matchStrings": [
+                "FROM registry.access.redhat.com/ubi9/ubi-minimal:(?<currentValue>[^@]+)@(?<currentDigest>sha256:[a-f0-9]+)\\n"
+            ],
+            "depNameTemplate": "registry.access.redhat.com/ubi9/ubi-minimal",
+            "datasourceTemplate": "docker"
+        },
+        {
+            "customType": "regex",
+            "managerFilePatterns": [
+                "/^Dockerfile\\.konflux$/"
+            ],
+            "matchStrings": [
+                "FROM registry.redhat.io/ubi9/ubi-minimal-pqc:(?<currentValue>[^@]+)@(?<currentDigest>sha256:[a-f0-9]+)\\n"
+            ],
+            "depNameTemplate": "registry.redhat.io/ubi9/ubi-minimal-pqc",
+            "datasourceTemplate": "docker"
+        }
+    ],
+    "packageRules": [
+        {
+            "groupName": "Konflux build pipeline",
+            "addLabels": [
+                "konflux"
+            ],
+            "schedule": [
+                "on Saturday"
+            ],
+            "matchManagers": [
+                "tekton"
+            ]
+        },
+        {
+            "matchPackageNames": [
+                "registry.access.redhat.com/ubi9/ubi-minimal",
+                "registry.redhat.io/ubi9/ubi-minimal-pqc"
+            ],
+            "groupName": "UBI Runtime Images",
+            "addLabels": [
+                "ubi"
+            ],
+            "schedule": [
+                "on Saturday"
+            ]
+        },
+        {
+            "matchUpdateTypes": [
+                "major"
+            ],
+            "matchDatasources": [
+                "docker"
+            ],
+            "matchPackageNames": [
+                "registry.access.redhat.com/ubi9/ubi-minimal",
+                "registry.redhat.io/ubi9/ubi-minimal-pqc"
+            ],
+            "enabled": false
+        },
+        {
+            "matchManagers": [
+                "gomod"
+            ],
+            "enabled": false
+        },
+        {
+            "description": "Skip Go module updates that need a newer Go than the branch's own go directive",
+            "matchManagers": [
+                "gomod"
+            ],
+            "constraintsFiltering": "strict"
+        },
+        {
+            "description": "Update direct Go dependencies in one weekly PR, on main only. Left out are OpenShift modules, whose latest commits may not build together, and modules that go.mod replaces",
+            "matchManagers": [
+                "gomod"
+            ],
+            "matchBaseBranches": [
+                "main"
+            ],
+            "matchDepTypes": [
+                "require"
+            ],
+            "matchPackageNames": [
+                "!github.com/openshift/**",
+                "!github.com/metal3-io/baremetal-operator/apis",
+                "!golang.org/x/crypto"
+            ],
+            "groupName": "Go modules",
+            "groupSlug": "go-modules",
+            "schedule": [
+                "on Saturday"
+            ],
+            "minimumReleaseAge": "7 days",
+            "enabled": true
+        },
+        {
+            "description": "Keep major Go updates in their own PRs, on hold until a person has looked at them",
+            "matchManagers": [
+                "gomod"
+            ],
+            "matchUpdateTypes": [
+                "major"
+            ],
+            "groupName": null,
+            "groupSlug": null,
+            "addLabels": [
+                "do-not-merge/hold"
+            ]
+        },
+        {
+            "description": "Stay on the current Kubernetes and controller-runtime minor; a new one needs matching OpenShift modules",
+            "matchManagers": [
+                "gomod"
+            ],
+            "matchPackageNames": [
+                "k8s.io/api",
+                "k8s.io/apimachinery",
+                "k8s.io/client-go",
+                "sigs.k8s.io/controller-runtime"
+            ],
+            "allowedVersions": "/^v?{{major}}\\.{{minor}}\\./"
+        },
+        {
+            "description": "Follow hive master on main only; it needs a newer Go and newer dependencies than the release branches have",
+            "matchManagers": [
+                "gomod"
+            ],
+            "matchPackageNames": [
+                "github.com/openshift/hive/apis"
+            ],
+            "matchBaseBranches": [
+                "main"
+            ],
+            "groupName": "Hive API Synchronization",
+            "addLabels": [
+                "hive-api",
+                "api-sync"
+            ],
+            "enabled": true
+        }
+    ]
+}

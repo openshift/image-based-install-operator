@@ -1,0 +1,43 @@
+# See the OWNERS docs at https://go.k8s.io/owners
+
+filters:
+  ".*":
+    reviewers:
+    - alegacy
+    - browsell
+    - carbonin
+    - donpenney
+    - eranco74
+    - imiller0
+    - javipolo
+    - jc-rh
+    - leo8a
+    - Missxiaoguo
+    - mresvanis
+    - omertuc
+    - oourfali
+    - pixelsoccupied
+    - romfreiman
+    - sakhoury
+    - sudomakeinstall2
+    - tsorya
+    - eliorerz
+    - giladravid16
+    - rivkyrizel
+    approvers:
+    - alegacy
+    - browsell
+    - carbonin
+    - donpenney
+    - eranco74
+    - gamli75
+    - imiller0
+    - jc-rh
+    - Missxiaoguo
+    - oourfali
+    - romfreiman
+    - tsorya
+    - eliorerz
+    - giladravid16
+    - pixelsoccupied
+    - rivkyrizel
