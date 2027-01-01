@@ -26,7 +26,8 @@
     "enabledManagers": [
         "custom.regex",
         "tekton",
-        "gomod"
+        "gomod",
+        "rpm-lockfile"
     ],
     "tekton": {
         "managerFilePatterns": [
@@ -97,6 +98,25 @@
             "addLabels": [
                 "ubi"
             ],
+            "schedule": [
+                "on Saturday"
+            ]
+        },
+        {
+            "description": "Refresh rpms.lock.yaml weekly, on main only until the release branches resolve RPMs from the public UBI repos",
+            "matchManagers": [
+                "rpm-lockfile"
+            ],
+            "enabled": false
+        },
+        {
+            "matchManagers": [
+                "rpm-lockfile"
+            ],
+            "matchBaseBranches": [
+                "main"
+            ],
+            "enabled": true,
             "schedule": [
                 "on Saturday"
             ]
