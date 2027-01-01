@@ -1,10 +1,36 @@
 contentOrigin:
-  repofiles: ["./redhat.repo"]
+  # Public UBI repos, so the lockfile can be refreshed without a subscription.
+  # The repo IDs must match Conforma's known_rpm_repositories list.
+  repos:
+    - repoid: ubi-9-for-$basearch-baseos-rpms
+      name: Red Hat Universal Base Image 9 for $basearch - BaseOS (RPMs)
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+      enabled: "1"
+      gpgcheck: "1"
+      gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+      sslverify: "1"
+      sslverifystatus: "1"
+      metadata_expire: "86400"
+      enabled_metadata: "1"
+    - repoid: ubi-9-for-$basearch-appstream-rpms
+      name: Red Hat Universal Base Image 9 for $basearch - AppStream (RPMs)
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+      enabled: "1"
+      gpgcheck: "1"
+      gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+      sslverify: "1"
+      sslverifystatus: "1"
+      metadata_expire: "86400"
+      enabled_metadata: "1"
 packages:
   - nmstate
   - nmstate-libs
+# nmstate only recommends NetworkManager, and IBIO only runs "nmstatectl gc".
+installWeakDeps: false
 arches:
   - aarch64
   - x86_64
   - ppc64le
   - s390x
+context:
+  image: registry.access.redhat.com/ubi9/ubi-minimal:latest
